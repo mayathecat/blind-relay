@@ -1,4 +1,4 @@
-.PHONY: install check check-relay check-infra run build loadtest
+.PHONY: install check check-relay check-infra run build loadtest peer
 
 install:
 	cd infra && uv sync && npm ci
@@ -26,3 +26,8 @@ build:
 # Load test (see docs/load-test.md). RELAY_PASS must be set; ARGS go to the load generator.
 loadtest:
 	cd relay && go run ./cmd/loadtest $(ARGS)
+
+# Test peer: stdin lines go out as frames, what arrives is printed. ARGS go to the peer,
+# e.g. ARGS="-role host" (needs RELAY_PASS) or ARGS="-role client -channel <ID>".
+peer:
+	cd relay && go run ./cmd/peer $(ARGS)
