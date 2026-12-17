@@ -27,12 +27,12 @@ Project:
 ## Commands
 
 Root:
-- Everything (format check, vet, unit and integration tests with the race detector, infra lint/types/tests, `cdk synth`): `make check`. Run this before declaring any task done and report the result, including failures.
-- One part only: `make check-relay`, `make check-infra`.
-- Run the relay locally (plain `ws://127.0.0.1`, dev config): `make run`.
-- Build the Linux binary for the instance: `make build`.
-- Load test against a running relay: `make loadtest URL=ws://127.0.0.1:8080/v1/connect`.
-- Deploy the relay binary (humans only): `scripts/deploy.sh`.
+- Everything (format check, vet, unit and integration tests with the race detector): `make check`. Run this before declaring any task done and report the result, including failures.
+- Relay only: `make check-relay`.
+- Run the relay locally on `ws://127.0.0.1:8080/v1/connect` (`relay/config.dev.json`; the dev relay pass is `dev-pass`): `make run`.
+- Build the Linux binary for the instance (`relay/bin/relay`): `make build`.
+
+Planned, not there yet: `make check-infra` and `cdk synth` in `make check` (milestone 3), `scripts/deploy.sh` (milestone 3, humans only), `make loadtest` (milestone 4).
 
 Relay (run from `relay/`):
 - Format: `gofmt -l .` (must print nothing) and `gofmt -w .`
@@ -70,7 +70,7 @@ Ask first:
 Never:
 - Run `cdk deploy`, `cdk destroy`, `scripts/deploy.sh`, or anything that changes real AWS resources or the instance. The human deploys.
 - Log, store or parse payloads (binary frames). Never log relay passes, full channel IDs or source IPs.
-- Commit secrets, relay passes, real pass hashes files, SSH keys or `.env` files. Add new variables to `.env.example` and example config to a `*.example.toml`.
+- Commit secrets, relay passes, real pass hashes files, SSH keys or `.env` files. Add new variables to `.env.example` and config fields to `relay/config.example.json`.
 - Disable, skip or weaken a test, lint rule, type check or the race detector to make it pass. Fix the code, or report that you couldn't.
 - Edit generated files (`cdk.out/`). Change the source and regenerate.
 
@@ -80,6 +80,7 @@ Never:
 - A host disconnecting closes its clients with `4404`; a client disconnecting only sends `peer online: false` to the host.
 - After the handshake, any text frame from a peer is a protocol error (`4400`). Only the relay sends text frames.
 - Frames to an absent peer are dropped, never queued. Don't let a slow peer block the sender or grow memory: a full send buffer drops or closes, it doesn't wait forever.
+- In `coder/websocket`, an expired context on `Read` or `Write` closes the connection with the library's own code. To close with one of ours (e.g. `4408`), use a timer that calls `Close`.
 - Every connection's goroutines must end when it closes. Tests should check the channel table is empty after all peers leave.
 - No identifiers in URLs (path or query): they end up in access logs, including Caddy's.
 - The relay listens on `127.0.0.1` only; Caddy terminates TLS in front of it.

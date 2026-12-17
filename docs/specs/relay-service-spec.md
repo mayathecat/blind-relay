@@ -63,6 +63,7 @@ The relay is **untrusted for confidentiality**. All payloads are end-to-end encr
 - **Binary frames are data.** Each binary frame from one peer is forwarded unchanged to the other. The relay never parses or stores them.
 - **Text frames are control,** from the relay only. After the handshake, a text frame from a peer closes the connection with `4400 protocol error`.
 - If the other peer isn't connected, the frame is **dropped**. No queuing, no storage.
+- A peer that doesn't accept a forwarded frame within **10 s** (write timeout) is disconnected, so a slow peer can't stall the sender.
 - **Peer status:** when the other side connects or disconnects, the relay sends `{ "type": "peer", "online": true | false }`.
 
 ### Keep-alive
