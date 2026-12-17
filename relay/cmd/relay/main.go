@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"relay/internal/relay"
+	"relay"
 )
 
 func main() {

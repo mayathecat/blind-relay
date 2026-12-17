@@ -19,7 +19,7 @@ Project:
 
 ## Layout
 
-- `relay/`: Go module for the relay (`cmd/relay` for the binary, `internal/` for the rest).
+- `relay/`: Go module for the relay: the `relay` package at its root (tests next to the code, in `*_test.go`), the binary in `cmd/relay`.
 - `infra/`: CDK app (Lightsail instance, static IP, DNS, user data).
 - `scripts/`: deploying the binary to the instance.
 - `docs/`: spec, ADRs, definition of done.
