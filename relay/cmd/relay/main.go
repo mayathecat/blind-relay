@@ -1,10 +1,11 @@
-// Command relay runs the relay server.
+// Command relay runs the relay server. It logs JSON lines to stdout.
 package main
 
 import (
 	"flag"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"relay"
@@ -13,12 +14,14 @@ import (
 func main() {
 	configPath := flag.String("config", "/etc/relay/config.json", "path to the config file")
 	flag.Parse()
-	if err := run(*configPath); err != nil {
-		log.Fatal(err)
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(*configPath, log); err != nil {
+		log.Error("relay stopped", "error", err.Error())
+		os.Exit(1)
 	}
 }
 
-func run(configPath string) error {
+func run(configPath string, log *slog.Logger) error {
 	cfg, err := relay.LoadConfig(configPath)
 	if err != nil {
 		return err
@@ -29,9 +32,9 @@ func run(configPath string) error {
 	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           relay.NewServer(cfg, passes).Handler(),
+		Handler:           relay.NewServer(cfg, passes, log).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	log.Printf("relay listening on %s", cfg.Listen)
+	log.Info("relay listening", "address", cfg.Listen)
 	return srv.ListenAndServe()
 }

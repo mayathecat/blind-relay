@@ -18,6 +18,8 @@ const (
 	CodeHostOffline      websocket.StatusCode = 4404
 	CodeHandshakeTimeout websocket.StatusCode = 4408
 	CodeReplaced         websocket.StatusCode = 4409
+	CodeFrameTooLarge    websocket.StatusCode = 4413
+	CodeRateLimited      websocket.StatusCode = 4429
 )
 
 // Role of a peer on a channel.

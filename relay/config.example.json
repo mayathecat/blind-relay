@@ -5,5 +5,10 @@
   "ping_interval": "25s",
   "pong_timeout": "10s",
   "write_timeout": "10s",
-  "max_frame_bytes": 1048576
+  "max_frame_bytes": 1048576,
+  "channel_bytes_per_minute": 52428800,
+  "channel_frames_per_second": 100,
+  "handshakes_per_ip_per_minute": 30,
+  "connections_per_ip": 20,
+  "max_channels": 1000
 }

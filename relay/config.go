@@ -19,6 +19,12 @@ type Config struct {
 	PongTimeout      Duration `json:"pong_timeout"`
 	WriteTimeout     Duration `json:"write_timeout"` // a slower peer is disconnected
 	MaxFrameBytes    int64    `json:"max_frame_bytes"`
+
+	ChannelBytesPerMinute    int64 `json:"channel_bytes_per_minute"`  // each direction
+	ChannelFramesPerSecond   int64 `json:"channel_frames_per_second"` // each direction
+	HandshakesPerIPPerMinute int64 `json:"handshakes_per_ip_per_minute"`
+	ConnectionsPerIP         int64 `json:"connections_per_ip"`
+	MaxChannels              int64 `json:"max_channels"`
 }
 
 // Duration is a time.Duration written as a string in JSON, e.g. "25s".
@@ -44,6 +50,12 @@ func DefaultConfig() Config {
 		PongTimeout:      Duration(10 * time.Second),
 		WriteTimeout:     Duration(10 * time.Second),
 		MaxFrameBytes:    1 << 20,
+
+		ChannelBytesPerMinute:    50 << 20,
+		ChannelFramesPerSecond:   100,
+		HandshakesPerIPPerMinute: 30,
+		ConnectionsPerIP:         20,
+		MaxChannels:              1000,
 	}
 }
 
@@ -92,8 +104,17 @@ func validate(c Config) error {
 			return fmt.Errorf("%s: must be positive", name)
 		}
 	}
-	if c.MaxFrameBytes <= 0 {
-		return errors.New("max_frame_bytes: must be positive")
+	for name, n := range map[string]int64{
+		"max_frame_bytes":              c.MaxFrameBytes,
+		"channel_bytes_per_minute":     c.ChannelBytesPerMinute,
+		"channel_frames_per_second":    c.ChannelFramesPerSecond,
+		"handshakes_per_ip_per_minute": c.HandshakesPerIPPerMinute,
+		"connections_per_ip":           c.ConnectionsPerIP,
+		"max_channels":                 c.MaxChannels,
+	} {
+		if n <= 0 {
+			return fmt.Errorf("%s: must be positive", name)
+		}
 	}
 	return nil
 }

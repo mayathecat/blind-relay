@@ -2,8 +2,15 @@ package relay
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -11,13 +18,25 @@ import (
 
 // Server serves /v1/connect and /healthz.
 type Server struct {
-	cfg    Config
-	passes Passes
-	hub    *hub
+	cfg       Config
+	passes    Passes
+	log       *slog.Logger
+	hub       *hub
+	ips       *ipLimits
+	frameRate rate
+	byteRate  rate
 }
 
-func NewServer(cfg Config, passes Passes) *Server {
-	return &Server{cfg: cfg, passes: passes, hub: newHub()}
+func NewServer(cfg Config, passes Passes, log *slog.Logger) *Server {
+	return &Server{
+		cfg:       cfg,
+		passes:    passes,
+		log:       log,
+		hub:       newHub(),
+		ips:       newIPLimits(rate{float64(cfg.HandshakesPerIPPerMinute), time.Minute}, int(cfg.ConnectionsPerIP)),
+		frameRate: rate{float64(cfg.ChannelFramesPerSecond), time.Second},
+		byteRate:  rate{float64(cfg.ChannelBytesPerMinute), time.Minute},
+	}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -33,6 +52,10 @@ type peer struct {
 	conn         *websocket.Conn
 	writeTimeout time.Duration
 	mu           sync.Mutex
+
+	closeCode atomic.Int32 // the first code the relay closed it with
+	bytesIn   atomic.Int64 // data bytes received from the peer
+	bytesOut  atomic.Int64 // data bytes forwarded to the peer
 }
 
 func (p *peer) send(typ websocket.MessageType, data []byte) error {
@@ -45,75 +68,126 @@ func (p *peer) send(typ websocket.MessageType, data []byte) error {
 func (p *peer) write(typ websocket.MessageType, data []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), p.writeTimeout)
 	defer cancel()
-	return p.conn.Write(ctx, typ, data)
+	err := p.conn.Write(ctx, typ, data)
+	if err == nil && typ == websocket.MessageBinary {
+		p.bytesOut.Add(int64(len(data)))
+	}
+	return err
 }
 
+func (p *peer) close(code websocket.StatusCode, reason string) {
+	p.closeCode.CompareAndSwap(0, int32(code))
+	p.conn.Close(code, reason)
+}
+
+// errClosed: the relay closed the connection with one of its codes.
+var errClosed = errors.New("closed by the relay")
+
 func (s *Server) connect(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	// Any origin: a peer proves itself with the channel ID and relay pass, not cookies.
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}
 	defer conn.CloseNow()
-	conn.SetReadLimit(s.cfg.MaxFrameBytes)
-
-	hello, ok := s.handshake(conn)
-	if !ok {
-		return
-	}
+	conn.SetReadLimit(-1) // readFrame enforces max_frame_bytes, with our close code
 	p := &peer{conn: conn, writeTimeout: time.Duration(s.cfg.WriteTimeout)}
+
+	hello, err := s.serve(clientIP(r), p)
+	s.logConnection(hello, p, err, time.Since(start))
+}
+
+// serve runs one connection from admission to the end. It returns the hello
+// (zero if there was none) and the error that ended the connection.
+func (s *Server) serve(ip string, p *peer) (Hello, error) {
+	if !s.ips.admit(ip, time.Now()) {
+		p.close(CodeRateLimited, "rate limit exceeded")
+		return Hello{}, errClosed
+	}
+	defer s.ips.release(ip)
+
+	hello, err := s.handshake(p)
+	if err != nil {
+		return Hello{}, err
+	}
 	if !s.join(hello, p) {
-		return
+		return hello, errClosed
 	}
 	defer s.leave(hello, p)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go s.keepAlive(ctx, conn)
-	s.forward(ctx, hello, conn)
+	go s.keepAlive(ctx, p)
+	return hello, s.forward(ctx, hello, p)
+}
+
+// readFrame reads one frame, closing the connection with 4413 if it's too large.
+func (s *Server) readFrame(ctx context.Context, p *peer) (websocket.MessageType, []byte, error) {
+	typ, r, err := p.conn.Reader(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(r, s.cfg.MaxFrameBytes+1))
+	if err != nil {
+		return 0, nil, err
+	}
+	if int64(len(data)) > s.cfg.MaxFrameBytes {
+		p.close(CodeFrameTooLarge, "frame too large")
+		return 0, nil, errClosed
+	}
+	return typ, data, nil
 }
 
 // handshake reads and checks the hello frame. On failure it closes the connection.
-func (s *Server) handshake(conn *websocket.Conn) (Hello, bool) {
+func (s *Server) handshake(p *peer) (Hello, error) {
 	// Not a Read deadline: an expired Read context closes the connection without our code.
 	timer := time.AfterFunc(time.Duration(s.cfg.HandshakeTimeout), func() {
-		conn.Close(CodeHandshakeTimeout, "handshake timeout")
+		p.close(CodeHandshakeTimeout, "handshake timeout")
 	})
-	typ, data, err := conn.Read(context.Background())
-	if !timer.Stop() || err != nil {
-		return Hello{}, false
+	typ, data, err := s.readFrame(context.Background(), p)
+	if !timer.Stop() {
+		return Hello{}, errClosed
+	}
+	if err != nil {
+		return Hello{}, err
 	}
 	if typ != websocket.MessageText {
-		conn.Close(CodeProtocolError, "hello must be a text frame")
-		return Hello{}, false
+		p.close(CodeProtocolError, "hello must be a text frame")
+		return Hello{}, errClosed
 	}
 	hello, err := ParseHello(data)
 	if err != nil {
-		conn.Close(CodeProtocolError, err.Error())
-		return Hello{}, false
+		p.close(CodeProtocolError, err.Error())
+		return Hello{}, errClosed
 	}
 	if hello.Role == Host && !s.passes.Valid(hello.Pass) {
-		conn.Close(CodeInvalidPass, "invalid relay pass")
-		return Hello{}, false
+		p.close(CodeInvalidPass, "invalid relay pass")
+		return Hello{}, errClosed
 	}
-	return hello, true
+	return hello, nil
+}
+
+var refusals = map[websocket.StatusCode]string{
+	CodeHostOffline: "host offline",
+	CodeRateLimited: "relay full",
 }
 
 // join admits p to its channel, replaces an older connection with the same
 // role, sends "ready" to p and tells the other side.
 func (s *Server) join(h Hello, p *peer) bool {
 	p.mu.Lock() // held until "ready" is written, so forwarded frames wait for it
-	replaced, other, ok := s.hub.join(h.Channel, h.Role, p)
-	if !ok {
+	replaced, other, refused := s.hub.join(h.Channel, h.Role, p, int(s.cfg.MaxChannels))
+	if refused != 0 {
 		p.mu.Unlock()
-		p.conn.Close(CodeHostOffline, "host offline")
+		p.close(refused, refusals[refused])
 		return false
 	}
 	err := p.write(websocket.MessageText, readyMessage(other != nil))
 	p.mu.Unlock()
 
 	if replaced != nil {
-		go replaced.conn.Close(CodeReplaced, "replaced")
+		go replaced.close(CodeReplaced, "replaced")
 	}
 	if other != nil {
 		if replaced != nil {
@@ -136,22 +210,35 @@ func (s *Server) leave(h Hello, p *peer) {
 		return
 	}
 	if h.Role == Host {
-		other.conn.Close(CodeHostOffline, "host offline")
+		other.close(CodeHostOffline, "host offline")
 	} else {
 		_ = other.send(websocket.MessageText, peerMessage(false))
 	}
 }
 
-// forward sends each binary frame to the other side, or drops it if there's none.
-func (s *Server) forward(ctx context.Context, h Hello, conn *websocket.Conn) {
+// forward sends each binary frame to the other side, or drops it if there's
+// none. Going over the channel's rate limits closes this connection only.
+func (s *Server) forward(ctx context.Context, h Hello, p *peer) error {
+	now := time.Now()
+	frames, bytes := fullBucket(s.frameRate, now), fullBucket(s.byteRate, now)
 	for {
-		typ, data, err := conn.Read(ctx)
+		typ, data, err := s.readFrame(ctx, p)
 		if err != nil {
-			return
+			return err
 		}
 		if typ != websocket.MessageBinary {
-			conn.Close(CodeProtocolError, "text frame from peer")
-			return
+			p.close(CodeProtocolError, "text frame from peer")
+			return errClosed
+		}
+		p.bytesIn.Add(int64(len(data)))
+
+		now := time.Now()
+		var framesOK, bytesOK bool
+		frames, framesOK = frames.take(s.frameRate, 1, now)
+		bytes, bytesOK = bytes.take(s.byteRate, float64(len(data)), now)
+		if !framesOK || !bytesOK {
+			p.close(CodeRateLimited, "rate limit exceeded")
+			return errClosed
 		}
 		if other := s.hub.other(h.Channel, h.Role); other != nil {
 			_ = other.send(websocket.MessageBinary, data)
@@ -160,7 +247,7 @@ func (s *Server) forward(ctx context.Context, h Hello, conn *websocket.Conn) {
 }
 
 // keepAlive pings until ctx ends. A missing pong closes the connection.
-func (s *Server) keepAlive(ctx context.Context, conn *websocket.Conn) {
+func (s *Server) keepAlive(ctx context.Context, p *peer) {
 	ticker := time.NewTicker(time.Duration(s.cfg.PingInterval))
 	defer ticker.Stop()
 	for {
@@ -169,12 +256,46 @@ func (s *Server) keepAlive(ctx context.Context, conn *websocket.Conn) {
 			return
 		case <-ticker.C:
 			pingCtx, cancel := context.WithTimeout(ctx, time.Duration(s.cfg.PongTimeout))
-			err := conn.Ping(pingCtx)
+			err := p.conn.Ping(pingCtx)
 			cancel()
 			if err != nil {
-				conn.CloseNow()
+				p.conn.CloseNow()
 				return
 			}
 		}
 	}
+}
+
+// logConnection writes the connection's metadata. Never payloads, relay
+// passes, full channel IDs or source IPs.
+func (s *Server) logConnection(h Hello, p *peer, err error, duration time.Duration) {
+	s.log.Info("connection",
+		"role", string(h.Role),
+		"channel", channelTag(h.Channel),
+		"close_code", closeCode(p, err),
+		"duration_ms", duration.Milliseconds(),
+		"bytes_in", p.bytesIn.Load(),
+		"bytes_out", p.bytesOut.Load(),
+	)
+}
+
+// channelTag is the first 8 hex characters of SHA-256(channel ID), or "" without a channel.
+func channelTag(channel string) string {
+	id, err := base64.RawURLEncoding.DecodeString(channel)
+	if channel == "" || err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(id)
+	return hex.EncodeToString(sum[:])[:8]
+}
+
+// closeCode is the relay's code, else the peer's, else 1006 (no close frame).
+func closeCode(p *peer, err error) int {
+	if code := p.closeCode.Load(); code != 0 {
+		return int(code)
+	}
+	if code := websocket.CloseStatus(err); code != -1 {
+		return int(code)
+	}
+	return int(websocket.StatusAbnormalClosure)
 }

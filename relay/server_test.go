@@ -3,11 +3,15 @@ package relay
 // Integration tests: a real relay over HTTP with real WebSocket peers.
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,15 +27,36 @@ func testConfig() Config {
 	c.HandshakeTimeout = Duration(200 * time.Millisecond)
 	c.PingInterval = Duration(time.Minute)
 	c.WriteTimeout = Duration(time.Second)
+	c.HandshakesPerIPPerMinute = 1000 // all test peers come from 127.0.0.1
+	c.ConnectionsPerIP = 1000
 	return c
 }
 
-func startRelay(t *testing.T, cfg Config) (*Server, *httptest.Server) {
+// logBuffer collects the relay's log lines; safe for concurrent use.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) lines() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.Split(strings.TrimSpace(b.buf.String()), "\n")
+}
+
+func startRelay(t *testing.T, cfg Config) (*Server, *httptest.Server, *logBuffer) {
 	t.Helper()
-	s := NewServer(cfg, Passes{hashOf(testPass): {}})
+	logs := &logBuffer{}
+	s := NewServer(cfg, Passes{hashOf(testPass): {}}, slog.New(slog.NewJSONHandler(logs, nil)))
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
-	return s, ts
+	return s, ts, logs
 }
 
 func wsURL(ts *httptest.Server) string {
@@ -122,7 +147,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 }
 
 func TestForwardBothWays(t *testing.T) {
-	_, ts := startRelay(t, testConfig())
+	_, ts, _ := startRelay(t, testConfig())
 	host := join(t, ts, hostHello(testChannel), false)
 	client := join(t, ts, clientHello(testChannel), true)
 	expect(t, host, websocket.MessageText, `{"type":"peer","online":true}`)
@@ -134,7 +159,7 @@ func TestForwardBothWays(t *testing.T) {
 }
 
 func TestChannelsAreSeparate(t *testing.T) {
-	_, ts := startRelay(t, testConfig())
+	_, ts, _ := startRelay(t, testConfig())
 	other := strings.Repeat("A", 43)
 	hostA := join(t, ts, hostHello(testChannel), false)
 	hostB := join(t, ts, hostHello(other), false)
@@ -147,14 +172,14 @@ func TestChannelsAreSeparate(t *testing.T) {
 }
 
 func TestClientWithoutHostIsRefused(t *testing.T) {
-	_, ts := startRelay(t, testConfig())
+	_, ts, _ := startRelay(t, testConfig())
 	conn := dial(t, ts)
 	sendText(t, conn, clientHello(testChannel))
 	expectClose(t, conn, CodeHostOffline)
 }
 
 func TestHandshakeErrors(t *testing.T) {
-	_, ts := startRelay(t, testConfig())
+	_, ts, _ := startRelay(t, testConfig())
 	tests := []struct {
 		name  string
 		send  func(*websocket.Conn)
@@ -183,14 +208,14 @@ func TestHandshakeErrors(t *testing.T) {
 }
 
 func TestTextFrameAfterHandshakeIsProtocolError(t *testing.T) {
-	_, ts := startRelay(t, testConfig())
+	_, ts, _ := startRelay(t, testConfig())
 	host := join(t, ts, hostHello(testChannel), false)
 	sendText(t, host, `{"type":"ready"}`)
 	expectClose(t, host, CodeProtocolError)
 }
 
 func TestHostLeavingClosesClient(t *testing.T) {
-	_, ts := startRelay(t, testConfig())
+	_, ts, _ := startRelay(t, testConfig())
 	host := join(t, ts, hostHello(testChannel), false)
 	client := join(t, ts, clientHello(testChannel), true)
 
@@ -199,7 +224,7 @@ func TestHostLeavingClosesClient(t *testing.T) {
 }
 
 func TestClientLeavingIsReported(t *testing.T) {
-	_, ts := startRelay(t, testConfig())
+	_, ts, _ := startRelay(t, testConfig())
 	host := join(t, ts, hostHello(testChannel), false)
 	client := join(t, ts, clientHello(testChannel), true)
 	expect(t, host, websocket.MessageText, `{"type":"peer","online":true}`)
@@ -209,7 +234,7 @@ func TestClientLeavingIsReported(t *testing.T) {
 }
 
 func TestFramesToAbsentPeerAreDropped(t *testing.T) {
-	_, ts := startRelay(t, testConfig())
+	_, ts, _ := startRelay(t, testConfig())
 	host := join(t, ts, hostHello(testChannel), false)
 	sendBinary(t, host, "dropped")
 
@@ -220,7 +245,7 @@ func TestFramesToAbsentPeerAreDropped(t *testing.T) {
 }
 
 func TestNewHostReplacesOld(t *testing.T) {
-	_, ts := startRelay(t, testConfig())
+	_, ts, _ := startRelay(t, testConfig())
 	host1 := join(t, ts, hostHello(testChannel), false)
 	client := join(t, ts, clientHello(testChannel), true)
 
@@ -234,7 +259,7 @@ func TestNewHostReplacesOld(t *testing.T) {
 }
 
 func TestNewClientReplacesOld(t *testing.T) {
-	_, ts := startRelay(t, testConfig())
+	_, ts, _ := startRelay(t, testConfig())
 	host := join(t, ts, hostHello(testChannel), false)
 	client1 := join(t, ts, clientHello(testChannel), true)
 	expect(t, host, websocket.MessageText, `{"type":"peer","online":true}`)
@@ -252,7 +277,7 @@ func TestKeepAlive(t *testing.T) {
 	cfg := testConfig()
 	cfg.PingInterval = Duration(30 * time.Millisecond)
 	cfg.PongTimeout = Duration(50 * time.Millisecond)
-	s, ts := startRelay(t, cfg)
+	s, ts, _ := startRelay(t, cfg)
 
 	// A host that reads answers pings and stays.
 	alive := join(t, ts, hostHello(testChannel), false)
@@ -267,7 +292,7 @@ func TestKeepAlive(t *testing.T) {
 	join(t, ts, clientHello(testChannel), true)
 
 	// A host that stops reading never answers and is closed.
-	s2, ts2 := startRelay(t, cfg)
+	s2, ts2, _ := startRelay(t, cfg)
 	join(t, ts2, hostHello(testChannel), false)
 	waitFor(t, "the silent host to be closed", func() bool { return s2.hub.size() == 0 })
 	if s.hub.size() != 1 {
@@ -276,7 +301,7 @@ func TestKeepAlive(t *testing.T) {
 }
 
 func TestNothingLeaks(t *testing.T) {
-	s, ts := startRelay(t, testConfig())
+	s, ts, _ := startRelay(t, testConfig())
 	before := runtime.NumGoroutine()
 
 	host := join(t, ts, hostHello(testChannel), false)
@@ -296,7 +321,7 @@ func TestNothingLeaks(t *testing.T) {
 }
 
 func TestHTTPRoutes(t *testing.T) {
-	_, ts := startRelay(t, testConfig())
+	_, ts, _ := startRelay(t, testConfig())
 	for path, want := range map[string]int{
 		"/healthz":      http.StatusOK,
 		"/":             http.StatusNotFound,
@@ -310,5 +335,185 @@ func TestHTTPRoutes(t *testing.T) {
 		if resp.StatusCode != want {
 			t.Errorf("GET %s = %d, want %d", path, resp.StatusCode, want)
 		}
+	}
+}
+
+func TestFrameTooLarge(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxFrameBytes = 200 // room for the hello
+	_, ts, _ := startRelay(t, cfg)
+
+	host := join(t, ts, hostHello(testChannel), false)
+	client := join(t, ts, clientHello(testChannel), true)
+	sendBinary(t, host, strings.Repeat("x", 200)) // exactly the limit: forwarded
+	expect(t, client, websocket.MessageBinary, strings.Repeat("x", 200))
+	sendBinary(t, host, strings.Repeat("x", 201))
+	expectClose(t, host, CodeFrameTooLarge)
+}
+
+func TestHelloTooLarge(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxFrameBytes = 10
+	_, ts, _ := startRelay(t, cfg)
+
+	conn := dial(t, ts)
+	sendText(t, conn, hostHello(testChannel))
+	expectClose(t, conn, CodeFrameTooLarge)
+}
+
+func TestChannelFrameRate(t *testing.T) {
+	cfg := testConfig()
+	cfg.ChannelFramesPerSecond = 3
+	_, ts, _ := startRelay(t, cfg)
+	host := join(t, ts, hostHello(testChannel), false)
+	client := join(t, ts, clientHello(testChannel), true)
+	expect(t, host, websocket.MessageText, `{"type":"peer","online":true}`)
+
+	for range 4 {
+		sendBinary(t, client, "x")
+	}
+	expectClose(t, client, CodeRateLimited)
+	for range 3 {
+		expect(t, host, websocket.MessageBinary, "x")
+	}
+	expect(t, host, websocket.MessageText, `{"type":"peer","online":false}`)
+}
+
+func TestChannelRateIsPerDirection(t *testing.T) {
+	cfg := testConfig()
+	cfg.ChannelFramesPerSecond = 2
+	_, ts, _ := startRelay(t, cfg)
+	host := join(t, ts, hostHello(testChannel), false)
+	client := join(t, ts, clientHello(testChannel), true)
+	expect(t, host, websocket.MessageText, `{"type":"peer","online":true}`)
+
+	for _, msg := range []string{"h1", "h2"} {
+		sendBinary(t, host, msg)
+		expect(t, client, websocket.MessageBinary, msg)
+	}
+	for _, msg := range []string{"c1", "c2"} {
+		sendBinary(t, client, msg)
+		expect(t, host, websocket.MessageBinary, msg)
+	}
+}
+
+func TestChannelByteRate(t *testing.T) {
+	cfg := testConfig()
+	cfg.ChannelBytesPerMinute = 10
+	_, ts, _ := startRelay(t, cfg)
+	host := join(t, ts, hostHello(testChannel), false)
+
+	sendBinary(t, host, "123456")
+	sendBinary(t, host, "123456")
+	expectClose(t, host, CodeRateLimited)
+}
+
+func TestHandshakesPerIP(t *testing.T) {
+	cfg := testConfig()
+	cfg.HandshakesPerIPPerMinute = 2
+	_, ts, _ := startRelay(t, cfg)
+
+	join(t, ts, hostHello(testChannel), false)
+	join(t, ts, hostHello(strings.Repeat("B", 43)), false)
+	expectClose(t, dial(t, ts), CodeRateLimited)
+}
+
+func TestConnectionsPerIP(t *testing.T) {
+	cfg := testConfig()
+	cfg.ConnectionsPerIP = 1
+	_, ts, _ := startRelay(t, cfg)
+
+	dialFrom := func(ip string) *websocket.Conn {
+		opts := &websocket.DialOptions{HTTPHeader: http.Header{"X-Forwarded-For": {ip}}}
+		conn, _, err := websocket.Dial(timeout(t), wsURL(ts), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.CloseNow() })
+		return conn
+	}
+	a := dialFrom("198.51.100.1")
+	sendText(t, a, hostHello(testChannel))
+	expect(t, a, websocket.MessageText, string(readyMessage(false)))
+
+	expectClose(t, dialFrom("198.51.100.1"), CodeRateLimited)
+
+	b := dialFrom("198.51.100.2")
+	sendText(t, b, clientHello(testChannel))
+	expect(t, b, websocket.MessageText, string(readyMessage(true)))
+}
+
+func TestMaxChannels(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxChannels = 1
+	_, ts, _ := startRelay(t, cfg)
+
+	join(t, ts, hostHello(testChannel), false)
+	conn := dial(t, ts)
+	sendText(t, conn, hostHello(strings.Repeat("B", 43)))
+	expectClose(t, conn, CodeRateLimited)
+	join(t, ts, clientHello(testChannel), true)
+}
+
+func TestLogs(t *testing.T) {
+	s, ts, logs := startRelay(t, testConfig())
+	const payload = "SECRET-PAYLOAD"
+
+	bad := dial(t, ts)
+	sendText(t, bad, strings.Replace(hostHello(testChannel), testPass, testPass+"x", 1))
+	expectClose(t, bad, CodeInvalidPass)
+
+	host := join(t, ts, hostHello(testChannel), false)
+	client := join(t, ts, clientHello(testChannel), true)
+	expect(t, host, websocket.MessageText, `{"type":"peer","online":true}`)
+	sendBinary(t, host, payload)
+	expect(t, client, websocket.MessageBinary, payload)
+	client.Close(websocket.StatusNormalClosure, "")
+	expect(t, host, websocket.MessageText, `{"type":"peer","online":false}`)
+	host.Close(websocket.StatusNormalClosure, "")
+
+	waitFor(t, "3 log lines", func() bool { return len(logs.lines()) == 3 && s.hub.size() == 0 })
+	all := strings.Join(logs.lines(), "\n")
+	for _, secret := range []string{payload, testPass, testChannel, "127.0.0.1"} {
+		if strings.Contains(all, secret) {
+			t.Errorf("logs contain %q:\n%s", secret, all)
+		}
+	}
+
+	type entry struct {
+		Msg       string `json:"msg"`
+		Role      string `json:"role"`
+		Channel   string `json:"channel"`
+		CloseCode int    `json:"close_code"`
+		BytesIn   int    `json:"bytes_in"`
+		BytesOut  int    `json:"bytes_out"`
+	}
+	got := map[string]entry{}
+	for _, line := range logs.lines() {
+		var e entry
+		if err := json.Unmarshal([]byte(line), &e); err != nil || !strings.Contains(line, `"duration_ms":`) {
+			t.Fatalf("bad log line: %s", line)
+		}
+		got[e.Role] = e
+	}
+	tag := channelTag(testChannel)
+	want := map[string]entry{
+		"":       {"connection", "", "", 4401, 0, 0},
+		"host":   {"connection", "host", tag, 1000, len(payload), 0},
+		"client": {"connection", "client", tag, 1000, 0, len(payload)},
+	}
+	for role, w := range want {
+		if got[role] != w {
+			t.Errorf("log for role %q = %+v, want %+v", role, got[role], w)
+		}
+	}
+}
+
+func TestChannelTag(t *testing.T) {
+	if got := channelTag(testChannel); len(got) != 8 || strings.Contains(testChannel, got) {
+		t.Fatalf("channelTag = %q", got)
+	}
+	if channelTag("") != "" {
+		t.Fatal("no channel should give an empty tag")
 	}
 }

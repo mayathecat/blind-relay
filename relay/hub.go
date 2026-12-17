@@ -1,6 +1,10 @@
 package relay
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/coder/websocket"
+)
 
 // hub is the channel table: the relay's only shared state.
 // Peers are compared by identity, so a replaced connection can't remove its replacement.
@@ -39,17 +43,21 @@ func (r Role) other() Role {
 	return Host
 }
 
-// join puts p on the channel. It returns the peer p replaces and the other side.
-// A client is refused (ok false) when the channel has no host.
-func (h *hub) join(id string, r Role, p *peer) (replaced, other *peer, ok bool) {
+// join puts p on the channel. It returns the peer p replaces and the other side,
+// or the close code that refuses p: a client when the channel has no host, a
+// host opening a new channel when maxChannels are open.
+func (h *hub) join(id string, r Role, p *peer, maxChannels int) (replaced, other *peer, refused websocket.StatusCode) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	c := h.channels[id]
+	c, found := h.channels[id]
 	if r == Client && c.host == nil {
-		return nil, nil, false
+		return nil, nil, CodeHostOffline
+	}
+	if !found && len(h.channels) >= maxChannels {
+		return nil, nil, CodeRateLimited
 	}
 	h.channels[id] = c.with(r, p)
-	return c.get(r), c.get(r.other()), true
+	return c.get(r), c.get(r.other()), 0
 }
 
 // leave removes p if it's still on the channel and returns the other side.
