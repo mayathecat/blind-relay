@@ -203,7 +203,6 @@ On the instance:
 ## Open questions
 
 - Domain name for the relay (and the starter PWA)
-- Region
 - More than one client per channel (e.g. phone and iPad)? v1 allows one.
 - How the admin hands a relay pass to a user: in the Mac app's first-run screen?
 - Should a client be allowed to wait for the host (instead of 4404), e.g. to wake it later? Not in v1.
