@@ -100,3 +100,4 @@ Never:
 - Spec: `docs/specs/relay-service-spec.md` (protocol, limits, security, infrastructure, milestones, open questions)
 - Architecture decisions: `docs/adr/`
 - Definition of done: `docs/definition-of-done.md`
+- Deploying (the human's steps): `docs/deploying.md`
