@@ -1,0 +1,13 @@
+# scripts/deploy.sh replaces RELAY_HOST. Caddy gets the certificate, redirects
+# port 80 to 443 and, without a "log" directive, writes no access logs.
+RELAY_HOST {
+	handle /v1/connect {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle /healthz {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle {
+		respond 404
+	}
+}

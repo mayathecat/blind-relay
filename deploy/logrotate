@@ -1,0 +1,10 @@
+# Today's log plus 6 rotated: 7 days.
+/var/log/relay/relay.log {
+	daily
+	rotate 6
+	missingok
+	notifempty
+	compress
+	delaycompress
+	copytruncate
+}

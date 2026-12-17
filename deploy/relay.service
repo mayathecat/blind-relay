@@ -1,0 +1,32 @@
+[Unit]
+Description=Relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=relay
+Group=relay
+ExecStart=/opt/relay/relay -config /etc/relay/config.json
+# systemd writes the log, so the relay needs no write access anywhere.
+StandardOutput=append:/var/log/relay/relay.log
+StandardError=append:/var/log/relay/relay.log
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target
