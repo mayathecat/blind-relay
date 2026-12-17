@@ -1,11 +1,19 @@
-.PHONY: check check-relay run build
+.PHONY: install check check-relay check-infra run build
 
-check: check-relay
+install:
+	cd infra && uv sync && npm ci
+
+check: check-relay check-infra
 
 check-relay:
 	cd relay && test -z "$$(gofmt -l . | tee /dev/stderr)"
 	cd relay && go vet ./...
 	cd relay && go test -race ./...
+
+check-infra:
+	cd infra && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
+	cd infra && npx cdk synth -q
+	for f in scripts/*.sh deploy/*.sh; do bash -n "$$f"; done
 
 # Local relay on ws://127.0.0.1:8080/v1/connect; the dev relay pass is "dev-pass".
 run:
