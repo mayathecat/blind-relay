@@ -21,8 +21,9 @@ Project:
 
 - `relay/`: Go module for the relay: the `relay` package at its root (tests next to the code, in `*_test.go`), the binary in `cmd/relay`.
 - `infra/`: CDK app, one stack `Relay` (Lightsail instance and static IP).
-- `deploy/`: what goes on the instance: `setup.sh`, the Caddyfile, the systemd unit, the logrotate config.
-- `scripts/`: `deploy.sh`.
+- `deploy/`: what goes on the instance: `setup.sh`, the Caddyfile, the systemd unit, the logrotate config, `measure.sh` (load test).
+- `scripts/`: `deploy.sh`, `ssh.sh` (run a command on the instance), and `instance.sh`, the SSH access they share.
+- `relay/cmd/loadtest`: the load generator.
 - `docs/`: spec, ADRs, definition of done.
 
 ## Commands
@@ -34,8 +35,8 @@ Root:
 - Run the relay locally on `ws://127.0.0.1:8080/v1/connect` (`relay/config.dev.json`; the dev relay pass is `dev-pass`): `make run`.
 - Build the Linux binary for the instance (`relay/bin/relay`): `make build`.
 - Deploy (humans only): `scripts/deploy.sh <aws-profile> <passes file>`. Needs the AWS CLI and `jq`.
-
-Planned, not there yet: `make loadtest` (milestone 4).
+- Run a command on the instance (humans only): `scripts/ssh.sh <aws-profile> <command>`.
+- Load test (humans only, against the live relay): `docs/load-test.md`. Against a local relay: `RELAY_PASS=... make loadtest ARGS="-url ws://..."`.
 
 Relay (run from `relay/`):
 - Format: `gofmt -l .` (must print nothing) and `gofmt -w .`
@@ -71,7 +72,7 @@ Ask first:
 - Changing the Lightsail bundle, firewall ports, DNS or IAM in `infra/`.
 
 Never:
-- Run `cdk deploy`, `cdk destroy`, `scripts/deploy.sh`, or anything that changes real AWS resources or the instance. The human deploys.
+- Run `cdk deploy`, `cdk destroy`, `scripts/deploy.sh`, `scripts/ssh.sh`, or anything that changes real AWS resources or the instance. The human deploys.
 - Log, store or parse payloads (binary frames). Never log relay passes, full channel IDs or source IPs.
 - Commit secrets, relay passes, real pass hashes files, SSH keys or `.env` files. Add new variables to `.env.example` and config fields to `relay/config.example.json`.
 - Disable, skip or weaken a test, lint rule, type check or the race detector to make it pass. Fix the code, or report that you couldn't.
@@ -101,3 +102,4 @@ Never:
 - Architecture decisions: `docs/adr/`
 - Definition of done: `docs/definition-of-done.md`
 - Deploying (the human's steps): `docs/deploying.md`
+- Load test steps and results: `docs/load-test.md`
