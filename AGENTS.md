@@ -80,7 +80,7 @@ Never:
 - A host disconnecting closes its clients with `4404`; a client disconnecting only sends `peer online: false` to the host.
 - After the handshake, any text frame from a peer is a protocol error (`4400`). Only the relay sends text frames.
 - Frames to an absent peer are dropped, never queued. Don't let a slow peer block the sender or grow memory: a full send buffer drops or closes, it doesn't wait forever.
-- In `coder/websocket`, an expired context on `Read` or `Write` closes the connection with the library's own code. To close with one of ours (e.g. `4408`), use a timer that calls `Close`.
+- In `coder/websocket`, an expired context on `Read` or `Write` closes the connection with the library's own code. To close with one of ours (e.g. `4408`), use a timer that calls `Close`. Likewise its read limit closes with `1009`, so the read limit is off and `readFrame` enforces `max_frame_bytes` with `4413`.
 - Every connection's goroutines must end when it closes. Tests should check the channel table is empty after all peers leave.
 - No identifiers in URLs (path or query): they end up in access logs, including Caddy's.
 - The relay listens on `127.0.0.1` only; Caddy terminates TLS in front of it.

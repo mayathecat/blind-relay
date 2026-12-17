@@ -95,7 +95,7 @@ The relay is **untrusted for confidentiality**. All payloads are end-to-end encr
 | Open channels in total | 1,000 |
 | Idle connection (no data) | none: keep-alive only; the phone decides when to disconnect |
 
-- Going over a channel limit (bytes or frames) closes only the sending connection with `4429`; the other peer stays and gets `peer online: false`.
+- Going over a channel limit (bytes or frames) closes only the sending connection with `4429`. A client's host stays and gets `peer online: false`; a host's client is closed with `4404`, as whenever the host leaves.
 - Going over a source IP limit, or a new channel when all are in use: the relay accepts the WebSocket, then closes it with `4429` (browsers can't see the HTTP status of a refused upgrade, but they see close codes).
 - The source IP is the last address in `X-Forwarded-For` (set by Caddy), or the TCP peer address without it.
 
