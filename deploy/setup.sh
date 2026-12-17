@@ -22,10 +22,14 @@ CONF
 # Memory: the instance has about 400 MB. Mask services the relay doesn't need
 # (reversible with "systemctl unmask"), and keep a swap file as a safety net.
 for unit in multipathd.service multipathd.socket networkd-dispatcher.service \
-	snapd.service snapd.socket snapd.seeded.service snap.amazon-ssm-agent.amazon-ssm-agent.service; do
+	snapd.service snapd.socket snapd.seeded.service; do
 	systemctl cat "$unit" >/dev/null 2>&1 || continue # not there, or masked already
 	systemctl mask --now --quiet "$unit"
 done
+# A snap's unit file lives in /etc/systemd/system, so it can't be masked:
+# disable it instead (with snapd masked, nothing enables it again).
+ssm=snap.amazon-ssm-agent.amazon-ssm-agent.service
+if systemctl cat "$ssm" >/dev/null 2>&1; then systemctl disable --now --quiet "$ssm"; fi
 if [[ ! -f /swapfile ]]; then
 	fallocate -l 1G /swapfile
 	chmod 600 /swapfile
