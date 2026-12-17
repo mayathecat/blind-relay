@@ -125,14 +125,14 @@ What the relay's design assumes; enforced by the peers, not the relay:
   - Logs kept for **7 days**.
 - The service runs as an unprivileged user with no write access outside its log directory.
 - The OS applies security updates automatically (`unattended-upgrades`).
-- SSH: key-only, no passwords. Restricted to the admin's IP, or closed and opened only when needed.
+- SSH: key-only, no passwords. Closed, and opened to the admin's IP only while deploying.
 
 ## Implementation
 
 - **Language:** Go. A single static binary, mature WebSocket support (e.g. `github.com/coder/websocket`), low memory per connection.
 - **TLS:** Caddy in front of the relay, with automatic Let's Encrypt certificates. The relay listens on `127.0.0.1` only.
 - **State:** in memory only (the channel table). A restart drops all connections; the peers reconnect.
-- **Config:** one JSON file (`/etc/relay/config.json`, read with Go's standard library): limits, path to the relay pass hashes file, log settings.
+- **Config:** one JSON file (`/etc/relay/config.json`, read with Go's standard library): limits and the path to the relay pass hashes file.
 - **Health:** `GET /healthz` returns 200 (through Caddy). No other HTTP endpoints.
 
 ## Infrastructure
@@ -146,6 +146,7 @@ A **$5/month Lightsail Linux bundle with public IPv4** (0.5 GB memory, 2 vCPUs, 
 - **Not the IPv6-only bundles,** even though they're cheaper: many home and mobile networks still have no IPv6, so phones couldn't connect.
 - **Upgrade path:** the $7 bundle (1 GB memory, 2 TB transfer) through a snapshot, if memory or transfer runs short.
 - **Region:** the one closest to the beta users. Note that some regions (e.g. Mumbai, Sydney, São Paulo) halve the transfer allowance.
+- **Chosen:** Spain (`eu-south-2`), bundle `nano_3_0` (full 1 TB transfer there, checked 2026-12-17).
 
 Prices and bundles as listed on https://aws.amazon.com/lightsail/pricing/ on 2026-12-17.
 
@@ -153,12 +154,29 @@ Prices and bundles as listed on https://aws.amazon.com/lightsail/pricing/ on 202
 
 - **CDK app in Python** (`aws-cdk-lib`).
 - Lightsail has only L1 constructs (`aws_lightsail.CfnInstance`, `CfnStaticIp`). That's sufficient here.
-- Resources:
-  - `CfnInstance`: Ubuntu LTS blueprint, the bundle above, a key pair, firewall ports 80 and 443 open to all, 22 restricted to the admin's IP.
-  - `CfnStaticIp`, attached to the instance, so the DNS record survives instance replacement.
-  - DNS: an `A` record for `relay.<domain>` pointing to the static IP (Route 53 if the domain is hosted there).
-  - User data: installs Caddy, creates the `relay` user and directories, the systemd unit and `unattended-upgrades`.
-- **CDK creates the infrastructure only.** Deploying the relay binary is a separate script: cross-compile for Linux, copy it to the instance over SSH, restart the systemd service.
+- One stack, `Relay`. Resources:
+  - `CfnInstance` `relay`: Ubuntu 24.04 LTS blueprint, the bundle above, the region's default key pair (never used: see deploying), firewall ports 80 and 443 open to all (IPv4 and IPv6). Port 22 is closed.
+  - `CfnStaticIp` `relay-ip`, attached to the instance, so the address survives instance replacement. Kept when the stack is deleted (an unattached static IP is billed).
+  - No user data: the deploy script sets up the instance.
+- **DNS:** until there's a domain, the relay is `relay.<static IP with dashes>.sslip.io` (e.g. `relay.192-0-2-1.sslip.io`), which resolves to the static IP with no DNS setup. With a domain: an `A` record for `relay.<domain>` and `RELAY_DOMAIN` set for the deploy script.
+- **CDK creates the infrastructure only.**
+
+### Deploying
+
+`scripts/deploy.sh <aws-profile> <passes file>`, run by the admin. It's idempotent: every run brings the instance to the same state.
+
+1. Cross-compiles the relay for Linux.
+2. Opens port 22 to the admin's current IP only, and closes it again when it ends, also on failure.
+3. Gets a short-lived SSH key and the host keys from Lightsail (`get-instance-access-details`). No long-lived SSH key exists.
+4. Copies the binary, `config.json`, the passes file, the Caddyfile, the systemd unit and the logrotate config, then runs `deploy/setup.sh` on the instance, which installs Caddy and `unattended-upgrades` if missing, creates the `relay` user, puts the files in place and restarts the services.
+5. Checks `https://<host>/healthz`.
+
+The passes file lives only on the admin's machine and the instance, never in the repo. Adding or revoking a relay pass is editing it and running the deploy script.
+
+On the instance:
+
+- The relay runs as the `relay` user with no write access anywhere: systemd writes its stdout to `/var/log/relay/relay.log`; logrotate rotates it daily and keeps 7.
+- Caddy proxies `/v1/connect` and `/healthz` to the relay and answers everything else with 404. It writes no access logs.
 
 ## Testing
 
