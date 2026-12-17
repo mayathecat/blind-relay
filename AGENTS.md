@@ -1,0 +1,96 @@
+# AGENTS.md
+
+A WebSocket relay that lets a paired phone and Mac talk from anywhere. Both peers connect out to the relay; it matches them by channel and forwards encrypted binary frames it can't read. Spec: `docs/specs/relay-service-spec.md`.
+
+## Conventions
+
+Generic:
+- I like minimalism: Keep things simple, aka KISS.
+- A consequence of KISS is that whenever you make a change, try to simplify; do not just keep grow software by keep adding new things.
+- I like functional programming paradigm: Minimize mutation.
+- Use idempotency when needed.
+- Be concise and to the point when talking to me: short answers, no filler.
+
+Project:
+- The relay is Go, the infrastructure is a Python CDK app. Nothing else without asking.
+- Keep protocol rules (handshake validation, admission, close codes, limits) as plain functions, separate from the WebSocket I/O, so they can be unit tested without sockets.
+- Shared state is only the in-memory channel table. Keep it behind one small type; don't add other shared mutable state.
+- Timeouts, intervals and limits come from config, never hard-coded, so tests can use short values.
+
+## Layout
+
+- `relay/`: Go module for the relay (`cmd/relay` for the binary, `internal/` for the rest).
+- `infra/`: CDK app (Lightsail instance, static IP, DNS, user data).
+- `scripts/`: deploying the binary to the instance.
+- `docs/`: spec, ADRs, definition of done.
+
+## Commands
+
+Root:
+- Everything (format check, vet, unit and integration tests with the race detector, infra lint/types/tests, `cdk synth`): `make check`. Run this before declaring any task done and report the result, including failures.
+- One part only: `make check-relay`, `make check-infra`.
+- Run the relay locally (plain `ws://127.0.0.1`, dev config): `make run`.
+- Build the Linux binary for the instance: `make build`.
+- Load test against a running relay: `make loadtest URL=ws://127.0.0.1:8080/v1/connect`.
+- Deploy the relay binary (humans only): `scripts/deploy.sh`.
+
+Relay (run from `relay/`):
+- Format: `gofmt -l .` (must print nothing) and `gofmt -w .`
+- Vet: `go vet ./...`
+- Tests: `go test -race ./...`
+
+Infra (run from `infra/`):
+- Install: `uv sync`
+- Lint and format: `uv run ruff check .` and `uv run ruff format .`
+- Types: `uv run mypy`
+- Tests: `uv run pytest`
+- Synthesize: `npx cdk synth` (never `cdk deploy` or `cdk destroy`)
+
+Update these commands when the Makefile changes.
+
+## How to work on a task
+
+1. Read the spec in `docs/specs/`. If it's ambiguous or contradicts the code or an ADR, stop and ask instead of guessing.
+2. Read the relevant ADRs in `docs/adr/` before changing anything they cover.
+3. Make a short plan before editing more than two files.
+4. Keep changes scoped to the task. Note unrelated problems in the summary instead of fixing them.
+5. When a task requires a new architectural decision, draft an ADR in `docs/adr/` with status `Proposed` and ask for approval. Never change an `Accepted` ADR; write a new one that supersedes it.
+6. Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
+7. Work on a branch; never commit directly to `main`. Merge into `main` only when asked, with a fast-forward (`git merge --ff-only`) so each commit is kept as is. Keep commits small and meaningful so they are worth keeping. Squash only when a branch has messy in-between commits (e.g. "wip", "fix typo"), and say so before merging.
+
+## Boundaries
+
+Ask first:
+- Adding a dependency (state the package, why, and the alternative you considered). Approved already: `github.com/coder/websocket` (relay), `aws-cdk-lib` (infra).
+- Changing the protocol: endpoint, handshake, control messages, close codes or their meaning. Peers depend on it; a breaking change needs a new version (`v: 2`).
+- Changing default limits, or what gets logged.
+- Adding any persistence, storage or new HTTP endpoint (the relay has only `/v1/connect` and `/healthz`).
+- Changing the Lightsail bundle, firewall ports, DNS or IAM in `infra/`.
+
+Never:
+- Run `cdk deploy`, `cdk destroy`, `scripts/deploy.sh`, or anything that changes real AWS resources or the instance. The human deploys.
+- Log, store or parse payloads (binary frames). Never log relay passes, full channel IDs or source IPs.
+- Commit secrets, relay passes, real pass hashes files, SSH keys or `.env` files. Add new variables to `.env.example` and example config to a `*.example.toml`.
+- Disable, skip or weaken a test, lint rule, type check or the race detector to make it pass. Fix the code, or report that you couldn't.
+- Edit generated files (`cdk.out/`). Change the source and regenerate.
+
+## Gotchas
+
+- Replacement races: when a connection is replaced (`4409`), the old connection's cleanup must not remove the new one from the channel table. Compare the connection itself, not just the role.
+- A host disconnecting closes its clients with `4404`; a client disconnecting only sends `peer online: false` to the host.
+- After the handshake, any text frame from a peer is a protocol error (`4400`). Only the relay sends text frames.
+- Frames to an absent peer are dropped, never queued. Don't let a slow peer block the sender or grow memory: a full send buffer drops or closes, it doesn't wait forever.
+- Every connection's goroutines must end when it closes. Tests should check the channel table is empty after all peers leave.
+- No identifiers in URLs (path or query): they end up in access logs, including Caddy's.
+- The relay listens on `127.0.0.1` only; Caddy terminates TLS in front of it.
+- Log the channel only as the first 8 characters of `SHA-256(channel ID)`. The log check test enforces the rules above.
+- Lightsail has only L1 constructs in CDK (`CfnInstance`, `CfnStaticIp`). Use an IPv4 bundle, never an IPv6-only one (many phones have no IPv6).
+- Port 22 is open only to the admin's IP. Never open it to `0.0.0.0/0`.
+- CDK creates the infrastructure only. The binary is deployed by `scripts/deploy.sh`, which must be safe to run twice.
+- User data runs only on the instance's first boot; changing it means replacing the instance.
+
+## Where to look
+
+- Spec: `docs/specs/relay-service-spec.md` (protocol, limits, security, infrastructure, milestones, open questions)
+- Architecture decisions: `docs/adr/`
+- Definition of done: `docs/definition-of-done.md`
