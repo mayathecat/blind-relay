@@ -1,0 +1,9 @@
+{
+  "listen": "127.0.0.1:8080",
+  "passes_file": "/etc/relay/passes",
+  "handshake_timeout": "5s",
+  "ping_interval": "25s",
+  "pong_timeout": "10s",
+  "write_timeout": "10s",
+  "max_frame_bytes": 1048576
+}
