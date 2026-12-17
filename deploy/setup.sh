@@ -19,6 +19,23 @@ Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "03:00";
 CONF
 
+# Memory: the instance has about 400 MB. Mask services the relay doesn't need
+# (reversible with "systemctl unmask"), and keep a swap file as a safety net.
+for unit in multipathd.service multipathd.socket networkd-dispatcher.service \
+	snapd.service snapd.socket snapd.seeded.service snap.amazon-ssm-agent.amazon-ssm-agent.service; do
+	systemctl cat "$unit" >/dev/null 2>&1 || continue # not there, or masked already
+	systemctl mask --now --quiet "$unit"
+done
+if [[ ! -f /swapfile ]]; then
+	fallocate -l 1G /swapfile
+	chmod 600 /swapfile
+	mkswap /swapfile >/dev/null
+fi
+swapon --show=NAME --noheadings | grep -qx /swapfile || swapon /swapfile
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+echo 'vm.swappiness = 10' >/etc/sysctl.d/90-relay.conf # swap only under pressure
+sysctl --quiet --load /etc/sysctl.d/90-relay.conf
+
 id relay >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin relay
 install -d -m 0755 /opt/relay
 install -d -m 0750 -o root -g relay /etc/relay

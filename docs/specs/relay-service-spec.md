@@ -176,6 +176,7 @@ The passes file lives only on the admin's machine and the instance, never in the
 On the instance:
 
 - The relay runs as the `relay` user with no write access anywhere: systemd writes its stdout to `/var/log/relay/relay.log`; logrotate rotates it daily and keeps 7.
+- Memory (about 400 MB usable): services the relay doesn't need are masked (`multipathd`, `snapd` with the SSM agent, `networkd-dispatcher`), and a 1 GB swap file is a safety net (`vm.swappiness = 10`).
 - Caddy proxies `/v1/connect` and `/healthz` to the relay and answers everything else with 404. It writes no access logs.
 
 ## Testing
