@@ -68,3 +68,18 @@ func TestExampleConfigMatchesDefaults(t *testing.T) {
 		t.Fatalf("config.example.json differs from the defaults: %+v", cfg)
 	}
 }
+
+func TestLoadTestConfigOnlyRaisesPerIPLimits(t *testing.T) {
+	cfg, err := LoadConfig("config.loadtest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ConnectionsPerIP < 2000 || cfg.HandshakesPerIPPerMinute < 2000 {
+		t.Fatalf("per-IP limits too low for 1,000 connections from one machine: %+v", cfg)
+	}
+	want := DefaultConfig()
+	want.ConnectionsPerIP, want.HandshakesPerIPPerMinute = cfg.ConnectionsPerIP, cfg.HandshakesPerIPPerMinute
+	if cfg != want {
+		t.Fatalf("config.loadtest.json changes more than the per-IP limits: %+v", cfg)
+	}
+}

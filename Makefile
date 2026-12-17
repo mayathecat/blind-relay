@@ -1,4 +1,4 @@
-.PHONY: install check check-relay check-infra run build
+.PHONY: install check check-relay check-infra run build loadtest
 
 install:
 	cd infra && uv sync && npm ci
@@ -22,3 +22,7 @@ run:
 # Linux binary for the Lightsail instance (x86_64).
 build:
 	cd relay && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/relay ./cmd/relay
+
+# Load test (see docs/load-test.md). RELAY_PASS must be set; ARGS go to the load generator.
+loadtest:
+	cd relay && go run ./cmd/loadtest $(ARGS)
