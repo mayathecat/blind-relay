@@ -167,7 +167,7 @@ Prices and bundles as listed on https://aws.amazon.com/lightsail/pricing/ on 202
 
 1. Cross-compiles the relay for Linux.
 2. Opens port 22 to the admin's current IP only, and closes it again when it ends, also on failure.
-3. Gets a short-lived SSH key and the host keys from Lightsail (`get-instance-access-details`). No long-lived SSH key exists.
+3. Gets a short-lived SSH key from Lightsail (`get-instance-access-details`). No long-lived SSH key exists. Lightsail returns no host keys, so the first deploy records the instance's host key on the admin's machine (`~/.config/relay/known_hosts`) and later deploys refuse a different one.
 4. Copies the binary, `config.json`, the passes file, the Caddyfile, the systemd unit and the logrotate config, then runs `deploy/setup.sh` on the instance, which installs Caddy and `unattended-upgrades` if missing, creates the `relay` user, puts the files in place and restarts the services.
 5. Checks `https://<host>/healthz`.
 

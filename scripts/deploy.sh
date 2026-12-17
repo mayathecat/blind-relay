@@ -5,7 +5,9 @@
 #
 # RELAY_DOMAIN sets the host name; without it: relay.<static IP with dashes>.sslip.io.
 # Port 22 is opened to this machine's IP only while the script runs, and the SSH
-# key is a short-lived one from Lightsail.
+# key is a short-lived one from Lightsail. Lightsail returns no host keys, so the
+# first deploy records the instance's host key in RELAY_KNOWN_HOSTS (default
+# ~/.config/relay/known_hosts) and later deploys refuse a different one.
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
@@ -39,19 +41,20 @@ cleanup() {
 trap cleanup EXIT
 lightsail open-instance-public-ports --instance-name "$instance" --port-info "$port22" >/dev/null
 
-# Short-lived SSH key and certificate, and the instance's host keys.
+# Short-lived SSH key and certificate.
 lightsail get-instance-access-details --instance-name "$instance" --protocol ssh --output json >"$work/access.json"
 jq -r .accessDetails.privateKey "$work/access.json" >"$work/key"
 jq -r .accessDetails.certKey "$work/access.json" >"$work/key-cert.pub"
-jq -r --arg ip "$ip" '.accessDetails.hostKeys[] | "\($ip) \(.algorithm) \(.publicKey)"' "$work/access.json" >"$work/known_hosts"
 user=$(jq -r .accessDetails.username "$work/access.json")
 chmod 600 "$work/key"
-# Ask only for the host key types Lightsail returned (ssh-rsa keys sign with rsa-sha2-*).
-host_key_algorithms=$(cut -d' ' -f2 "$work/known_hosts" | sed 's/^ssh-rsa$/rsa-sha2-512,rsa-sha2-256/' | paste -sd, -)
+
+known_hosts=${RELAY_KNOWN_HOSTS:-$HOME/.config/relay/known_hosts}
+mkdir -p "$(dirname "$known_hosts")"
+touch "$known_hosts"
+first_time=$(ssh-keygen -F "$ip" -f "$known_hosts" >/dev/null && echo no || echo yes)
 ssh_to_instance() {
 	ssh -i "$work/key" -o CertificateFile="$work/key-cert.pub" \
-		-o UserKnownHostsFile="$work/known_hosts" -o StrictHostKeyChecking=yes \
-		-o HostKeyAlgorithms="$host_key_algorithms" \
+		-o UserKnownHostsFile="$known_hosts" -o StrictHostKeyChecking=accept-new \
 		-o ConnectTimeout=5 "$user@$ip" "$@"
 }
 
@@ -60,7 +63,12 @@ for _ in $(seq 12); do
 	ssh_to_instance true 2>/dev/null && break
 	sleep 5
 done
-ssh_to_instance true || { echo "cannot SSH to the instance (host key types: $host_key_algorithms)" >&2; exit 1; }
+ssh_to_instance true || { echo "cannot SSH to the instance" >&2; exit 1; }
+if [[ $first_time == yes ]]; then
+	echo "Recorded the instance's host key in $known_hosts:"
+	ssh-keygen -l -F "$ip" -f "$known_hosts" | grep -v '^#'
+	echo "To check it, run 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' in Lightsail's browser SSH."
+fi
 
 files="$work/files"
 mkdir -m 700 "$files"
