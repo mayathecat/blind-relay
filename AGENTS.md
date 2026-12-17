@@ -24,6 +24,7 @@ Project:
 - `deploy/`: what goes on the instance: `setup.sh`, the Caddyfile, the systemd unit, the logrotate config, `measure.sh` (load test).
 - `scripts/`: `deploy.sh`, `ssh.sh` (run a command on the instance), and `instance.sh`, the SSH access they share.
 - `relay/cmd/loadtest`: the load generator.
+- `relay/cmd/peer` and `tools/testpage.html`: test peers (CLI and browser), plain text, not encrypted.
 - `docs/`: spec, ADRs, definition of done.
 
 ## Commands
@@ -36,6 +37,7 @@ Root:
 - Build the Linux binary for the instance (`relay/bin/relay`): `make build`.
 - Deploy (humans only): `scripts/deploy.sh <aws-profile> <passes file>`. Needs the AWS CLI and `jq`.
 - Run a command on the instance (humans only): `scripts/ssh.sh <aws-profile> <command>`.
+- Test peers: `make peer ARGS="-role host"` (needs `RELAY_PASS`; prints the channel ID), `make peer ARGS="-role client -channel <ID>"`, or open `tools/testpage.html` in a browser. The CLI defaults to the local relay, the page to the live one: `docs/trying-the-relay.md`.
 - Load test (humans only, against the live relay): `docs/load-test.md`. Against a local relay: `RELAY_PASS=... make loadtest ARGS="-url ws://..."`.
 
 Relay (run from `relay/`):
@@ -103,3 +105,4 @@ Never:
 - Definition of done: `docs/definition-of-done.md`
 - Deploying (the human's steps): `docs/deploying.md`
 - Load test steps and results: `docs/load-test.md`
+- Trying the relay with the test peers: `docs/trying-the-relay.md`
