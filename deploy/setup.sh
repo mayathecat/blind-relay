@@ -21,7 +21,7 @@ CONF
 
 # Memory: the instance has about 400 MB. Mask services the relay doesn't need
 # (reversible with "systemctl unmask"), and keep a swap file as a safety net.
-for unit in multipathd.service multipathd.socket networkd-dispatcher.service \
+for unit in multipathd.service multipathd.socket networkd-dispatcher.service fwupd.service fwupd-refresh.timer \
 	snapd.service snapd.socket snapd.seeded.service; do
 	systemctl cat "$unit" >/dev/null 2>&1 || continue # not there, or masked already
 	systemctl mask --now --quiet "$unit"
