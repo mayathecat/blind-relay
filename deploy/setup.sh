@@ -13,6 +13,11 @@ cat >/etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 CONF
+# Reboot when an update needs it, at 03:00 UTC (04:00 in Spain in winter, 05:00 in summer).
+cat >/etc/apt/apt.conf.d/52relay-reboot <<'CONF'
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "03:00";
+CONF
 
 id relay >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin relay
 install -d -m 0755 /opt/relay

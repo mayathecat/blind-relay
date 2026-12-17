@@ -124,7 +124,7 @@ What the relay's design assumes; enforced by the peers, not the relay:
   - Source IPs only in rate-limiting state (in memory), not in logs.
   - Logs kept for **7 days**.
 - The service runs as an unprivileged user with no write access outside its log directory.
-- The OS applies security updates automatically (`unattended-upgrades`).
+- The OS applies security updates automatically (`unattended-upgrades`) and reboots when one needs it, at 03:00 UTC. Peers reconnect after the reboot (1–2 minutes).
 - SSH: key-only, no passwords. Closed, and opened to the admin's IP only while deploying.
 
 ## Implementation
