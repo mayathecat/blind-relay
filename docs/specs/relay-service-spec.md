@@ -55,7 +55,7 @@ The relay is **untrusted for confidentiality**. All payloads are end-to-end encr
 
 - **Host:** accepted only with a valid relay pass. It opens (or re-opens) the channel.
 - **Client:** accepted only if the channel's host is currently connected. Otherwise close with `4404 host offline`. This keeps the relay from becoming a free rendezvous for anyone.
-- **One connection per role per channel.** A new connection with the same role replaces the old one (the old one is closed with `4409 replaced`). This handles half-dead sockets after a phone sleeps. Only peers can do this, since only they know the channel ID.
+- **One connection per role per channel.** A new connection with the same role replaces the old one (the old one is closed with `4409 replaced`). This handles half-dead sockets after a phone sleeps. Only peers can do this, since only they know the channel ID. The other peer stays connected and gets `peer online: false`, then `peer online: true`.
 - When the host disconnects, all clients of its channel are closed with `4404 host offline`.
 
 ### Forwarding
@@ -106,7 +106,12 @@ What the relay's design assumes; enforced by the peers, not the relay:
 ## Security
 
 - **TLS only.** Port 80 only redirects to 443 and serves ACME challenges.
-- **Relay passes** are 32 random bytes. The relay stores only their SHA-256 hashes, in a config file. The admin adds or revokes a relay pass by editing the file and reloading the service.
+- **Relay passes** are 32 random bytes, sent as base64url without padding. The relay stores only the SHA-256 of the pass string as sent, in a hashes file: one lowercase hex hash per line; blank lines and lines starting with `#` are ignored. The admin adds or revokes a relay pass by editing the file and restarting the service:
+
+  ```sh
+  pass=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
+  printf %s "$pass" | shasum -a 256 | cut -d' ' -f1   # line for the hashes file
+  ```
 - **No payload logging, ever.**
 - **Logging minimal metadata:**
   - Per connection: time, role, close code, duration, bytes in/out, and the first 8 characters of `SHA-256(channel ID)`. No full channel IDs, no relay passes.
@@ -121,7 +126,7 @@ What the relay's design assumes; enforced by the peers, not the relay:
 - **Language:** Go. A single static binary, mature WebSocket support (e.g. `github.com/coder/websocket`), low memory per connection.
 - **TLS:** Caddy in front of the relay, with automatic Let's Encrypt certificates. The relay listens on `127.0.0.1` only.
 - **State:** in memory only (the channel table). A restart drops all connections; the peers reconnect.
-- **Config:** one file (`/etc/relay/config.toml`): limits, path to the relay pass hashes file, log settings.
+- **Config:** one JSON file (`/etc/relay/config.json`, read with Go's standard library): limits, path to the relay pass hashes file, log settings.
 - **Health:** `GET /healthz` returns 200 (through Caddy). No other HTTP endpoints.
 
 ## Infrastructure
