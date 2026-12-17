@@ -1,0 +1,179 @@
+# Relay Service Spec (v0.1, beta)
+
+## Overview
+
+The relay lets a phone and a Mac that were paired with a QR code talk to each other from anywhere, without opening ports on the Mac and without a VPN. Both sides open an outbound WebSocket to the relay; the relay matches them by channel and forwards bytes.
+
+The relay is **untrusted for confidentiality**. All payloads are end-to-end encrypted by the peers. The relay sees only ciphertext and metadata (who connects, when, how much).
+
+### In scope
+
+- The relay server (rendezvous + forwarding)
+- Its infrastructure (CDK), TLS, deployment, logging, limits
+
+### Out of scope (separate specs)
+
+- Starter PWA hosting (S3 + CloudFront, wildcard subdomains)
+- Pairing UX and QR code format
+- End-to-end encryption, HTTP tunnel, "since X" sync (peers' job; see "Requirements on peers" for what the relay assumes)
+- Mac host app
+
+## Terms
+
+| Term | Definition |
+|---|---|
+| **Peer** | A connected party: the **host** (Mac) or a **client** (phone) |
+| **Pairing key** | 32-byte secret shared by the host and client via the QR code. Never sent to the relay |
+| **Channel ID** | 32 bytes, derived by the peers from the pairing key: `HKDF-SHA256(key, info = "relay-channel-v1")`, base64url. Opaque to the relay |
+| **Relay pass** | A per-user secret issued by the admin; lets a host use the relay (open channels) |
+| **Frame** | One WebSocket message |
+
+## Protocol (v1)
+
+### Endpoint
+
+- `wss://relay.<domain>/v1/connect`
+- No identifiers in the URL path or query string (they end up in access logs).
+
+### Handshake
+
+1. The peer opens the WebSocket.
+2. Within **5 s**, the peer sends one text frame (JSON):
+
+   ```json
+   { "v": 1, "role": "host", "channel": "<channel id>", "pass": "<relay pass>" }
+   { "v": 1, "role": "client", "channel": "<channel id>" }
+   ```
+
+3. The relay replies with a text frame and keeps the connection, or closes it with a close code:
+
+   ```json
+   { "type": "ready", "peer_online": true }
+   ```
+
+### Admission rules
+
+- **Host:** accepted only with a valid relay pass. It opens (or re-opens) the channel.
+- **Client:** accepted only if the channel's host is currently connected. Otherwise close with `4404 host offline`. This keeps the relay from becoming a free rendezvous for anyone.
+- **One connection per role per channel.** A new connection with the same role replaces the old one (the old one is closed with `4409 replaced`). This handles half-dead sockets after a phone sleeps. Only peers can do this, since only they know the channel ID.
+- When the host disconnects, all clients of its channel are closed with `4404 host offline`.
+
+### Forwarding
+
+- **Binary frames are data.** Each binary frame from one peer is forwarded unchanged to the other. The relay never parses or stores them.
+- **Text frames are control,** from the relay only. After the handshake, a text frame from a peer closes the connection with `4400 protocol error`.
+- If the other peer isn't connected, the frame is **dropped**. No queuing, no storage.
+- **Peer status:** when the other side connects or disconnects, the relay sends `{ "type": "peer", "online": true | false }`.
+
+### Keep-alive
+
+- The relay sends a WebSocket ping every **25 s**. No pong within **10 s** closes the connection.
+- Peers reconnect with exponential backoff (1 s up to 60 s, with jitter).
+
+### Close codes
+
+| Code | Meaning |
+|---|---|
+| 4400 | Protocol error (bad hello, unknown version, text frame from a peer) |
+| 4401 | Invalid relay pass |
+| 4404 | Host offline |
+| 4408 | Handshake timeout |
+| 4409 | Replaced by a newer connection with the same role |
+| 4413 | Frame too large |
+| 4429 | Rate limit exceeded |
+
+## Limits (initial values, configurable)
+
+| Limit | Value |
+|---|---|
+| Max frame size | 1 MiB (peers chunk larger payloads) |
+| Bytes per channel | 50 MiB/min, each direction |
+| Frames per channel | 100/s |
+| Handshakes per source IP | 30/min |
+| Open connections per source IP | 20 |
+| Open channels in total | 1,000 |
+| Idle connection (no data) | none: keep-alive only; the phone decides when to disconnect |
+
+## Requirements on peers (informative)
+
+What the relay's design assumes; enforced by the peers, not the relay:
+
+- Every binary frame is encrypted and authenticated (AEAD, e.g. XChaCha20-Poly1305), with a separate key per direction derived from the pairing key.
+- Each frame carries a counter, so replayed or reordered frames are rejected.
+- Payloads larger than 1 MiB are chunked.
+- Dropped frames are expected: after reconnecting, the client asks the host for everything since its last known message.
+
+## Security
+
+- **TLS only.** Port 80 only redirects to 443 and serves ACME challenges.
+- **Relay passes** are 32 random bytes. The relay stores only their SHA-256 hashes, in a config file. The admin adds or revokes a relay pass by editing the file and reloading the service.
+- **No payload logging, ever.**
+- **Logging minimal metadata:**
+  - Per connection: time, role, close code, duration, bytes in/out, and the first 8 characters of `SHA-256(channel ID)`. No full channel IDs, no relay passes.
+  - Source IPs only in rate-limiting state (in memory), not in logs.
+  - Logs kept for **7 days**.
+- The service runs as an unprivileged user with no write access outside its log directory.
+- The OS applies security updates automatically (`unattended-upgrades`).
+- SSH: key-only, no passwords. Restricted to the admin's IP, or closed and opened only when needed.
+
+## Implementation
+
+- **Language:** Go. A single static binary, mature WebSocket support (e.g. `github.com/coder/websocket`), low memory per connection.
+- **TLS:** Caddy in front of the relay, with automatic Let's Encrypt certificates. The relay listens on `127.0.0.1` only.
+- **State:** in memory only (the channel table). A restart drops all connections; the peers reconnect.
+- **Config:** one file (`/etc/relay/config.toml`): limits, path to the relay pass hashes file, log settings.
+- **Health:** `GET /healthz` returns 200 (through Caddy). No other HTTP endpoints.
+
+## Infrastructure
+
+### Sizing: Lightsail
+
+A **$5/month Lightsail Linux bundle with public IPv4** (0.5 GB memory, 2 vCPUs, 20 GB SSD, 1 TB transfer) is enough for the beta:
+
+- The relay is I/O-bound and stateless. A Go process handling a few hundred idle WebSockets needs well under 100 MB.
+- Transfer: both inbound and outbound count towards the allowance, and every forwarded byte is counted twice (in and out). So 1 TB allows about 500 GB of payload a month.
+- **Not the IPv6-only bundles,** even though they're cheaper: many home and mobile networks still have no IPv6, so phones couldn't connect.
+- **Upgrade path:** the $7 bundle (1 GB memory, 2 TB transfer) through a snapshot, if memory or transfer runs short.
+- **Region:** the one closest to the beta users. Note that some regions (e.g. Mumbai, Sydney, São Paulo) halve the transfer allowance.
+
+Prices and bundles as listed on https://aws.amazon.com/lightsail/pricing/ on 2026-12-17.
+
+### CDK
+
+- **CDK app in Python** (`aws-cdk-lib`).
+- Lightsail has only L1 constructs (`aws_lightsail.CfnInstance`, `CfnStaticIp`). That's sufficient here.
+- Resources:
+  - `CfnInstance`: Ubuntu LTS blueprint, the bundle above, a key pair, firewall ports 80 and 443 open to all, 22 restricted to the admin's IP.
+  - `CfnStaticIp`, attached to the instance, so the DNS record survives instance replacement.
+  - DNS: an `A` record for `relay.<domain>` pointing to the static IP (Route 53 if the domain is hosted there).
+  - User data: installs Caddy, creates the `relay` user and directories, the systemd unit and `unattended-upgrades`.
+- **CDK creates the infrastructure only.** Deploying the relay binary is a separate script: cross-compile for Linux, copy it to the instance over SSH, restart the systemd service.
+
+## Testing
+
+- **Unit tests:** handshake validation, admission rules, replacement, limits, close codes.
+- **Integration tests** with real WebSocket clients:
+  - host + client exchange binary frames in both directions
+  - a client without a host is refused (4404)
+  - a host disconnecting closes its clients
+  - a second host connection replaces the first (4409)
+  - oversized frames (4413) and rate limits (4429)
+  - frames to an absent peer are dropped, and a peer status message is sent
+- **Load test:** 500 concurrent channels with small frames; record memory and CPU on the target bundle.
+- **Log check:** run the integration tests and confirm the logs contain no payloads, relay passes or full channel IDs.
+
+## Milestones
+
+1. Relay with handshake, forwarding and close codes, tested locally
+2. Limits and logging
+3. CDK stack, Caddy, deployment script, `relay.<domain>` live
+4. Load test on the Lightsail bundle
+5. A tiny test page (browser) and CLI peer to send frames through the deployed relay
+
+## Open questions
+
+- Domain name for the relay (and the starter PWA)
+- Region
+- More than one client per channel (e.g. phone and iPad)? v1 allows one.
+- How the admin hands a relay pass to a user: in the Mac app's first-run screen?
+- Should a client be allowed to wait for the host (instead of 4404), e.g. to wake it later? Not in v1.
