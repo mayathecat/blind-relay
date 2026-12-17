@@ -20,19 +20,22 @@ Project:
 ## Layout
 
 - `relay/`: Go module for the relay: the `relay` package at its root (tests next to the code, in `*_test.go`), the binary in `cmd/relay`.
-- `infra/`: CDK app (Lightsail instance, static IP, DNS, user data).
-- `scripts/`: deploying the binary to the instance.
+- `infra/`: CDK app, one stack `Relay` (Lightsail instance and static IP).
+- `deploy/`: what goes on the instance: `setup.sh`, the Caddyfile, the systemd unit, the logrotate config.
+- `scripts/`: `deploy.sh`.
 - `docs/`: spec, ADRs, definition of done.
 
 ## Commands
 
 Root:
-- Everything (format check, vet, unit and integration tests with the race detector): `make check`. Run this before declaring any task done and report the result, including failures.
-- Relay only: `make check-relay`.
+- Install the infra dependencies: `make install`
+- Everything (relay: format, vet, tests with the race detector; infra: lint, types, tests, `cdk synth`; shell syntax): `make check`. Run this before declaring any task done and report the result, including failures.
+- One part only: `make check-relay`, `make check-infra`.
 - Run the relay locally on `ws://127.0.0.1:8080/v1/connect` (`relay/config.dev.json`; the dev relay pass is `dev-pass`): `make run`.
 - Build the Linux binary for the instance (`relay/bin/relay`): `make build`.
+- Deploy (humans only): `scripts/deploy.sh <aws-profile> <passes file>`. Needs the AWS CLI and `jq`.
 
-Planned, not there yet: `make check-infra` and `cdk synth` in `make check` (milestone 3), `scripts/deploy.sh` (milestone 3, humans only), `make loadtest` (milestone 4).
+Planned, not there yet: `make loadtest` (milestone 4).
 
 Relay (run from `relay/`):
 - Format: `gofmt -l .` (must print nothing) and `gofmt -w .`
@@ -40,7 +43,7 @@ Relay (run from `relay/`):
 - Tests: `go test -race ./...`
 
 Infra (run from `infra/`):
-- Install: `uv sync`
+- Install: `uv sync` and `npm ci` (the CDK CLI)
 - Lint and format: `uv run ruff check .` and `uv run ruff format .`
 - Types: `uv run mypy`
 - Tests: `uv run pytest`
@@ -88,7 +91,9 @@ Never:
 - Lightsail has only L1 constructs in CDK (`CfnInstance`, `CfnStaticIp`). Use an IPv4 bundle, never an IPv6-only one (many phones have no IPv6).
 - Port 22 is open only to the admin's IP. Never open it to `0.0.0.0/0`.
 - CDK creates the infrastructure only. The binary is deployed by `scripts/deploy.sh`, which must be safe to run twice.
-- User data runs only on the instance's first boot; changing it means replacing the instance.
+- The instance has no user data: `deploy/setup.sh` sets it up on every deploy, so it must stay idempotent. Test it in an `ubuntu:24.04` container (stub `systemctl`) before asking for a deploy.
+- Lightsail resources have fixed names (`relay`, `relay-ip`; also in `scripts/deploy.sh`). A change that makes CloudFormation replace the instance fails until the name changes too.
+- The passes file is never in the repo; the admin keeps it and passes its path to `deploy.sh`.
 
 ## Where to look
 
