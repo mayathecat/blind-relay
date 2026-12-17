@@ -81,7 +81,7 @@ The relay is **untrusted for confidentiality**. All payloads are end-to-end encr
 | 4408 | Handshake timeout |
 | 4409 | Replaced by a newer connection with the same role |
 | 4413 | Frame too large |
-| 4429 | Rate limit exceeded |
+| 4429 | Rate limit exceeded, or the relay is full (open channels) |
 
 ## Limits (initial values, configurable)
 
@@ -89,11 +89,15 @@ The relay is **untrusted for confidentiality**. All payloads are end-to-end encr
 |---|---|
 | Max frame size | 1 MiB (peers chunk larger payloads) |
 | Bytes per channel | 50 MiB/min, each direction |
-| Frames per channel | 100/s |
+| Frames per channel | 100/s, each direction |
 | Handshakes per source IP | 30/min |
 | Open connections per source IP | 20 |
 | Open channels in total | 1,000 |
 | Idle connection (no data) | none: keep-alive only; the phone decides when to disconnect |
+
+- Going over a channel limit (bytes or frames) closes only the sending connection with `4429`; the other peer stays and gets `peer online: false`.
+- Going over a source IP limit, or a new channel when all are in use: the relay accepts the WebSocket, then closes it with `4429` (browsers can't see the HTTP status of a refused upgrade, but they see close codes).
+- The source IP is the last address in `X-Forwarded-For` (set by Caddy), or the TCP peer address without it.
 
 ## Requirements on peers (informative)
 
@@ -115,7 +119,8 @@ What the relay's design assumes; enforced by the peers, not the relay:
   ```
 - **No payload logging, ever.**
 - **Logging minimal metadata:**
-  - Per connection: time, role, close code, duration, bytes in/out, and the first 8 characters of `SHA-256(channel ID)`. No full channel IDs, no relay passes.
+  - Per connection: time, role, close code, duration, bytes in/out, and the first 8 characters of `SHA-256(channel ID)`. No full channel IDs, no relay passes. A connection that drops without a close frame is logged with `1006`.
+  - The relay writes JSON lines to stdout; systemd appends them to `/var/log/relay/relay.log`, and logrotate keeps them.
   - Source IPs only in rate-limiting state (in memory), not in logs.
   - Logs kept for **7 days**.
 - The service runs as an unprivileged user with no write access outside its log directory.
