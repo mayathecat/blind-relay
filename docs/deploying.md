@@ -10,11 +10,14 @@ Run these yourself, from the repo root. Needs the AWS CLI, `jq`, Go, uv and Node
    cd infra && npx cdk bootstrap --profile <profile>
    ```
 
-2. Create the infrastructure (the Lightsail instance and static IP):
+2. Create the infrastructure (the Lightsail instance, static IP and DNS records). Run `cdk diff` first; if it shows the instance being replaced, stop and find out why:
 
    ```sh
+   cd infra && npx cdk diff --profile <profile>
    cd infra && npx cdk deploy --profile <profile>
    ```
+
+   Before step 4, check that `dig +short relay.example.com` prints the static IP. Otherwise Caddy can't get a certificate.
 
 3. Create a relay pass. Keep the pass itself for the Mac app; only its hash goes in the passes file, which stays outside the repo:
 
@@ -36,6 +39,5 @@ Run these yourself, from the repo root. Needs the AWS CLI, `jq`, Go, uv and Node
 - **New relay version, or a config change:** run step 4 again.
 - **Add a relay pass:** repeat step 3, then step 4.
 - **Revoke a relay pass:** delete its line from `~/.config/relay/passes` (add a `# name` comment above each hash to know which is which), then step 4.
-- **Infrastructure change:** step 2 again.
+- **Infrastructure change:** step 2 again, with `cdk diff` first.
 - **"REMOTE HOST IDENTIFICATION HAS CHANGED":** expected only if the instance was replaced. Then remove the old key with `ssh-keygen -R <static IP> -f ~/.config/relay/known_hosts` and run step 4. Otherwise, stop and find out why.
-- **Your own domain:** point an `A` record for `relay.<domain>` to the static IP, then run step 4 with `RELAY_DOMAIN=relay.<domain>`.

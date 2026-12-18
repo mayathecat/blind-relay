@@ -1,6 +1,12 @@
 # scripts/deploy.sh replaces RELAY_HOST. Caddy gets the certificate, redirects
 # port 80 to 443 and, without a "log" directive, writes no access logs.
 RELAY_HOST {
+	# Let's Encrypt only: the domain's CAA records refuse Caddy's ZeroSSL fallback.
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+		}
+	}
 	handle /v1/connect {
 		reverse_proxy 127.0.0.1:8080
 	}

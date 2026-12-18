@@ -29,13 +29,13 @@ The load comes from one machine, so it would hit the per-IP limits (20 connectio
    Then, in the first terminal (same shell as step 1, so `$loadpass` is set):
 
    ```sh
-   RELAY_PASS=$loadpass make loadtest ARGS="-url wss://relay.203-0-113-10.sslip.io/v1/connect"
+   RELAY_PASS=$loadpass make loadtest ARGS="-url wss://relay.example.com/v1/connect"
    ```
 
 4. Heavy run: 10 frames/s each way, 1 KiB. It needs about 80 Mbit/s of upload from this machine; with less, it measures your connection, not the relay. Measuring again in the second terminal, then:
 
    ```sh
-   RELAY_PASS=$loadpass make loadtest ARGS="-url wss://relay.203-0-113-10.sslip.io/v1/connect -rate 10 -size 1024"
+   RELAY_PASS=$loadpass make loadtest ARGS="-url wss://relay.example.com/v1/connect -rate 10 -size 1024"
    ```
 
 5. Deploy the normal config and passes again (this also revokes the load-test pass):

@@ -158,7 +158,7 @@ Prices and bundles as listed on https://aws.amazon.com/lightsail/pricing/ on 202
   - `CfnInstance` `relay`: Ubuntu 24.04 LTS blueprint, the bundle above, the region's default key pair (never used: see deploying), firewall ports 80 and 443 open to all (IPv4 and IPv6). Port 22 is closed.
   - `CfnStaticIp` `relay-ip`, attached to the instance, so the address survives instance replacement. Kept when the stack is deleted (an unattached static IP is billed).
   - No user data: the deploy script sets up the instance.
-- **DNS:** until there's a domain, the relay is `relay.<static IP with dashes>.sslip.io` (e.g. `relay.192-0-2-1.sslip.io`), which resolves to the static IP with no DNS setup. With a domain: an `A` record for `relay.<domain>` and `RELAY_DOMAIN` set for the deploy script.
+- **DNS:** the relay is `relay.example.com`. The stack imports the Route 53 hosted zone created at registration (never creates one) and adds an `A` record to the static IP and the apex CAA records (`issue letsencrypt.org`, `issue amazon.com`, `issuewild amazon.com`). Caddy uses Let's Encrypt only. See `docs/specs/domain-switch-spec.md`.
 - **CDK creates the infrastructure only.**
 
 ### Deploying

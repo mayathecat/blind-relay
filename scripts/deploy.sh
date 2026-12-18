@@ -3,7 +3,6 @@
 #
 #   scripts/deploy.sh <aws-profile> <passes file>
 #
-# RELAY_DOMAIN sets the host name; without it: relay.<static IP with dashes>.sslip.io.
 # RELAY_CONFIG sets the config file; without it: relay/config.example.json.
 # SSH access: see scripts/instance.sh.
 set -euo pipefail

@@ -10,7 +10,7 @@ Each side shows what happens: `relay: ready, peer online`, `peer: <message>`, an
 
    ```sh
    read -rs RELAY_PASS && export RELAY_PASS   # paste the pass, then Enter
-   make peer ARGS="-role host -url wss://relay.203-0-113-10.sslip.io/v1/connect"
+   make peer ARGS="-role host -url wss://relay.example.com/v1/connect"
    ```
 
    It prints `channel: <ID>`. Type a line and press Enter to send it; Ctrl-D disconnects.

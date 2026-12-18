@@ -13,7 +13,7 @@ static_ip=relay-ip
 lightsail() { aws --profile "$profile" --region "$region" lightsail "$@"; }
 
 ip=$(lightsail get-static-ip --static-ip-name "$static_ip" --query staticIp.ipAddress --output text)
-host=${RELAY_DOMAIN:-relay.${ip//./-}.sslip.io}
+host=relay.example.com # RELAY_HOST in infra/stacks/relay_stack.py
 
 connect_instance() {
 	admin_ip=$(curl -fsS https://checkip.amazonaws.com)

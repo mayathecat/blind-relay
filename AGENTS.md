@@ -20,7 +20,7 @@ Project:
 ## Layout
 
 - `relay/`: Go module for the relay: the `relay` package at its root (tests next to the code, in `*_test.go`), the binary in `cmd/relay`.
-- `infra/`: CDK app, one stack `Relay` (Lightsail instance and static IP).
+- `infra/`: CDK app, one stack `Relay` (Lightsail instance, static IP, DNS records in the imported `example.com` zone).
 - `deploy/`: what goes on the instance: `setup.sh`, the Caddyfile, the systemd unit, the logrotate config, `measure.sh` (load test).
 - `scripts/`: `deploy.sh`, `ssh.sh` (run a command on the instance), and `instance.sh`, the SSH access they share.
 - `relay/cmd/loadtest`: the load generator.
@@ -95,6 +95,8 @@ Never:
 - Port 22 is open only to the admin's IP. Never open it to `0.0.0.0/0`.
 - CDK creates the infrastructure only. The binary is deployed by `scripts/deploy.sh`, which must be safe to run twice.
 - The instance has no user data: `deploy/setup.sh` sets it up on every deploy, so it must stay idempotent. Test it in an `ubuntu:24.04` container (stub `systemctl`) before asking for a deploy.
+- The `example.com` hosted zone is imported by ID (`ZONE_ID`), never created: a new zone gets other name servers and nothing resolves.
+- The apex CAA record set lives in the `Relay` stack. Other stacks add their CAA values to it instead of creating their own (a name has only one CAA record set). Caddy uses Let's Encrypt only, which the CAA records allow; don't loosen them without asking.
 - Lightsail resources have fixed names (`relay`, `relay-ip`; also in `scripts/deploy.sh`). A change that makes CloudFormation replace the instance fails until the name changes too.
 - The passes file is never in the repo; the admin keeps it and passes its path to `deploy.sh`.
 
