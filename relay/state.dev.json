@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "passes": [
+    {
+      "name": "dev",
+      "sha256": "f460882c1ac44587ae8140787fa47b2c865c1a6d71bdcbf194651fa0aa90b878",
+      "created": "2026-12-18T00:00:00Z",
+      "last_used": null,
+      "revoked": null
+    }
+  ],
+  "invites": []
+}

@@ -1,6 +1,7 @@
 {
   "listen": "127.0.0.1:8080",
-  "passes_file": "/etc/relay/passes",
+  "state_file": "/var/lib/relay/state.json",
+  "admin_socket": "/run/relay/admin.sock",
   "handshake_timeout": "5s",
   "ping_interval": "25s",
   "pong_timeout": "10s",
@@ -10,5 +11,13 @@
   "channel_frames_per_second": 100,
   "handshakes_per_ip_per_minute": 30,
   "connections_per_ip": 20,
-  "max_channels": 1000
+  "max_channels": 1000,
+  "redeem_failures_per_ip_per_hour": 10,
+  "redeem_failures_per_hour": 100,
+  "redeem_max_body_bytes": 1024,
+  "invite_expiry": "168h",
+  "invite_max_expiry": "720h",
+  "state_save_interval": "1h",
+  "prune_interval": "24h",
+  "prune_after": "720h"
 }

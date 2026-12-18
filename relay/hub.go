@@ -1,12 +1,13 @@
 package relay
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/coder/websocket"
 )
 
-// hub is the channel table: the relay's only shared state.
+// hub is the channel table: with the store, the relay's only shared state.
 // Peers are compared by identity, so a replaced connection can't remove its replacement.
 type hub struct {
 	mu       sync.Mutex
@@ -82,6 +83,19 @@ func (h *hub) other(id string, r Role) *peer {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.channels[id].get(r.other())
+}
+
+// hostsWith returns the hosts connected with one of the relay pass hashes.
+func (h *hub) hostsWith(passHashes []string) []*peer {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var hosts []*peer
+	for _, c := range h.channels {
+		if c.host != nil && slices.Contains(passHashes, c.host.passHash) {
+			hosts = append(hosts, c.host)
+		}
+	}
+	return hosts
 }
 
 func (h *hub) size() int {

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -50,10 +51,20 @@ func (b *logBuffer) lines() []string {
 	return strings.Split(strings.TrimSpace(b.buf.String()), "\n")
 }
 
+// startRelay starts a relay whose state has the relay pass testPass, named "test".
 func startRelay(t *testing.T, cfg Config) (*Server, *httptest.Server, *logBuffer) {
 	t.Helper()
 	logs := &logBuffer{}
-	s := NewServer(cfg, Passes{hashOf(testPass): {}}, slog.New(slog.NewJSONHandler(logs, nil)))
+	cfg.StateFile = filepath.Join(t.TempDir(), "state.json")
+	state := emptyState()
+	state.Passes = []Pass{{Name: "test", SHA256: hashString(testPass), Created: t0}}
+	if err := writeState(cfg.StateFile, state); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewServer(cfg, slog.New(slog.NewJSONHandler(logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	return s, ts, logs
@@ -338,6 +349,7 @@ func TestHTTPRoutes(t *testing.T) {
 		"/healthz":      http.StatusOK,
 		"/":             http.StatusNotFound,
 		"/v1/connect/x": http.StatusNotFound,
+		"/v1/redeem":    http.StatusMethodNotAllowed,
 	} {
 		resp, err := http.Get(ts.URL + path)
 		if err != nil {

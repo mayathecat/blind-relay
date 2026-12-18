@@ -16,17 +16,22 @@ func TestParseConfigDefaults(t *testing.T) {
 	if cfg.HandshakeTimeout != Duration(5*time.Second) || cfg.PingInterval != Duration(25*time.Second) ||
 		cfg.PongTimeout != Duration(10*time.Second) || cfg.MaxFrameBytes != 1<<20 ||
 		cfg.ChannelBytesPerMinute != 50*1024*1024 || cfg.ChannelFramesPerSecond != 100 ||
-		cfg.HandshakesPerIPPerMinute != 30 || cfg.ConnectionsPerIP != 20 || cfg.MaxChannels != 1000 {
+		cfg.HandshakesPerIPPerMinute != 30 || cfg.ConnectionsPerIP != 20 || cfg.MaxChannels != 1000 ||
+		cfg.StateFile != "/var/lib/relay/state.json" || cfg.AdminSocket != "/run/relay/admin.sock" ||
+		cfg.RedeemFailuresPerIPPerHour != 10 || cfg.RedeemFailuresPerHour != 100 || cfg.RedeemMaxBodyBytes != 1024 ||
+		cfg.InviteExpiry != Duration(7*24*time.Hour) || cfg.InviteMaxExpiry != Duration(30*24*time.Hour) ||
+		cfg.StateSaveInterval != Duration(time.Hour) || cfg.PruneInterval != Duration(24*time.Hour) ||
+		cfg.PruneAfter != Duration(30*24*time.Hour) {
 		t.Fatalf("defaults differ from the spec: %+v", cfg)
 	}
 }
 
 func TestParseConfigOverrides(t *testing.T) {
-	cfg, err := ParseConfig([]byte(`{"listen":"[::1]:9000","passes_file":"p","ping_interval":"1.5s"}`))
+	cfg, err := ParseConfig([]byte(`{"listen":"[::1]:9000","state_file":"s","ping_interval":"1.5s"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != "[::1]:9000" || cfg.PassesFile != "p" || cfg.PingInterval != Duration(1500*time.Millisecond) {
+	if cfg.Listen != "[::1]:9000" || cfg.StateFile != "s" || cfg.PingInterval != Duration(1500*time.Millisecond) {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 	if cfg.PongTimeout != DefaultConfig().PongTimeout {
@@ -48,7 +53,17 @@ func TestParseConfigRejects(t *testing.T) {
 		`{"handshakes_per_ip_per_minute":0}`,
 		`{"connections_per_ip":0}`,
 		`{"max_channels":0}`,
-		`{"passes_file":""}`,
+		`{"passes_file":"p"}`,
+		`{"state_file":""}`,
+		`{"admin_socket":""}`,
+		`{"redeem_failures_per_ip_per_hour":0}`,
+		`{"redeem_failures_per_hour":0}`,
+		`{"redeem_max_body_bytes":0}`,
+		`{"invite_expiry":"0s"}`,
+		`{"invite_expiry":"800h"}`,
+		`{"state_save_interval":"0s"}`,
+		`{"prune_interval":"0s"}`,
+		`{"prune_after":"-1h"}`,
 		`{"listen":"0.0.0.0:8080"}`,
 		`{"listen":"localhost:8080"}`,
 		`{"listen":"127.0.0.1"}`,

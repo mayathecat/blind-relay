@@ -153,3 +153,13 @@ func TestStorePassUseIsSavedLater(t *testing.T) {
 		t.Fatal("flush didn't save the use")
 	}
 }
+
+func TestDevStateHasTheDevPass(t *testing.T) {
+	st, err := openStore("state.dev.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.current().ActivePass(hashString("dev-pass")) {
+		t.Fatal(`"dev-pass" isn't an active pass in state.dev.json`)
+	}
+}

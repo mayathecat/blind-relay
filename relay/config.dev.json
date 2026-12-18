@@ -1,4 +1,5 @@
 {
   "listen": "127.0.0.1:8080",
-  "passes_file": "passes.dev"
+  "state_file": "dev/state.json",
+  "admin_socket": "dev/admin.sock"
 }

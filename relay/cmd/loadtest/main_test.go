@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,8 +19,7 @@ func TestRunAgainstLocalRelay(t *testing.T) {
 	cfg := relay.DefaultConfig()
 	cfg.HandshakesPerIPPerMinute = 1000
 	cfg.ConnectionsPerIP = 1000
-	sum := sha256.Sum256([]byte("load-pass"))
-	srv := relay.NewServer(cfg, relay.Passes{hex.EncodeToString(sum[:]): {}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv := testServer(t, cfg, "load-pass")
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -41,7 +42,7 @@ func TestRunAgainstLocalRelay(t *testing.T) {
 
 func TestRunReportsRefusedChannels(t *testing.T) {
 	cfg := relay.DefaultConfig()
-	srv := relay.NewServer(cfg, relay.Passes{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv := testServer(t, cfg, "load-pass")
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -62,4 +63,20 @@ func TestResultString(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, s)
 		}
 	}
+}
+
+// testServer is a relay whose state has one relay pass.
+func testServer(t *testing.T, cfg relay.Config, pass string) *relay.Server {
+	t.Helper()
+	sum := sha256.Sum256([]byte(pass))
+	cfg.StateFile = filepath.Join(t.TempDir(), "state.json")
+	state := `{"version":1,"invites":[],"passes":[{"name":"test","sha256":"` + hex.EncodeToString(sum[:]) + `","created":"2026-12-18T00:00:00Z"}]}`
+	if err := os.WriteFile(cfg.StateFile, []byte(state), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := relay.NewServer(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv
 }

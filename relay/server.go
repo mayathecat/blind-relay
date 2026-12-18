@@ -16,24 +16,37 @@ import (
 	"github.com/coder/websocket"
 )
 
-// Server serves /v1/connect and /healthz.
+// Server serves /v1/connect, /v1/redeem and /healthz, and the admin socket.
 type Server struct {
 	cfg       Config
-	passes    Passes
+	store     *store
 	log       *slog.Logger
 	hub       *hub
 	ips       *ipLimits
+	failures  *failureLimits // failed redemptions
 	frameRate rate
 	byteRate  rate
 }
 
-func NewServer(cfg Config, passes Passes, log *slog.Logger) *Server {
+// NewServer opens the state file (a missing one is an empty state) and prunes it.
+func NewServer(cfg Config, log *slog.Logger) (*Server, error) {
+	st, err := openStore(cfg.StateFile)
+	if err != nil {
+		return nil, err
+	}
+	s := newServer(cfg, st, log)
+	s.prune()
+	return s, nil
+}
+
+func newServer(cfg Config, st *store, log *slog.Logger) *Server {
 	return &Server{
 		cfg:       cfg,
-		passes:    passes,
+		store:     st,
 		log:       log,
 		hub:       newHub(),
 		ips:       newIPLimits(rate{float64(cfg.HandshakesPerIPPerMinute), time.Minute}, int(cfg.ConnectionsPerIP)),
+		failures:  newFailureLimits(rate{float64(cfg.RedeemFailuresPerIPPerHour), time.Hour}, rate{float64(cfg.RedeemFailuresPerHour), time.Hour}, time.Now()),
 		frameRate: rate{float64(cfg.ChannelFramesPerSecond), time.Second},
 		byteRate:  rate{float64(cfg.ChannelBytesPerMinute), time.Minute},
 	}
@@ -42,6 +55,7 @@ func NewServer(cfg Config, passes Passes, log *slog.Logger) *Server {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/connect", s.connect)
+	mux.HandleFunc("POST /v1/redeem", s.redeem)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {})
 	return mux
 }
@@ -51,6 +65,7 @@ func (s *Server) Handler() http.Handler {
 type peer struct {
 	conn         *websocket.Conn
 	writeTimeout time.Duration
+	passHash     string // a host's relay pass; set before it joins
 	mu           sync.Mutex
 
 	closeCode atomic.Int32 // the first code the relay closed it with
@@ -115,6 +130,12 @@ func (s *Server) serve(ip string, p *peer) (Hello, error) {
 		return hello, errClosed
 	}
 	defer s.leave(hello, p)
+	// A revocation between the handshake and join didn't find this host in the
+	// channel table; now that it's there, a later one will.
+	if hello.Role == Host && !s.store.activePass(p.passHash) {
+		p.close(CodeInvalidPass, "relay pass revoked")
+		return hello, errClosed
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -161,9 +182,13 @@ func (s *Server) handshake(p *peer) (Hello, error) {
 		p.close(CodeProtocolError, err.Error())
 		return Hello{}, errClosed
 	}
-	if hello.Role == Host && !s.passes.Valid(hello.Pass) {
-		p.close(CodeInvalidPass, "invalid relay pass")
-		return Hello{}, errClosed
+	if hello.Role == Host {
+		hash, ok := s.store.usePass(hello.Pass, time.Now())
+		if !ok {
+			p.close(CodeInvalidPass, "invalid relay pass")
+			return Hello{}, errClosed
+		}
+		p.passHash = hash
 	}
 	return hello, nil
 }

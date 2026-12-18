@@ -17,8 +17,11 @@ check-infra:
 	! grep -q trusted_proxies deploy/Caddyfile # the relay trusts X-Forwarded-For from Caddy only if Caddy sets it itself
 
 # Local relay on ws://127.0.0.1:8080/v1/connect; the dev relay pass is "dev-pass".
+# Its state is in relay/dev/ (not in git), first copied from relay/state.dev.json.
+# Admin commands: cd relay && go run ./cmd/relay admin -config config.dev.json help
 run:
-	cd relay && go run ./cmd/relay -config config.dev.json
+	mkdir -p relay/dev && test -f relay/dev/state.json || cp relay/state.dev.json relay/dev/state.json
+	cd relay && go run ./cmd/relay serve -config config.dev.json
 
 # Linux binary for the Lightsail instance (x86_64).
 build:

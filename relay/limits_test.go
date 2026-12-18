@@ -121,3 +121,45 @@ func TestClientIP(t *testing.T) {
 		})
 	}
 }
+
+func TestFailureLimitsPerIP(t *testing.T) {
+	l := newFailureLimits(rate{n: 2, period: time.Hour}, rate{n: 100, period: time.Hour}, t0)
+	for range 2 {
+		if !l.allowed("a", t0) {
+			t.Fatal("refused before 2 failures")
+		}
+		l.fail("a", t0)
+	}
+	if l.allowed("a", t0) {
+		t.Fatal("allowed after 2 failures")
+	}
+	if !l.allowed("b", t0) {
+		t.Fatal("another IP was limited")
+	}
+	if !l.allowed("a", t0.Add(30*time.Minute)) {
+		t.Fatal("refused after a token refilled")
+	}
+}
+
+func TestFailureLimitsAll(t *testing.T) {
+	l := newFailureLimits(rate{n: 10, period: time.Hour}, rate{n: 3, period: time.Hour}, t0)
+	l.fail("a", t0)
+	l.fail("b", t0)
+	l.fail("c", t0)
+	if l.allowed("d", t0) {
+		t.Fatal("allowed after 3 failures from all IPs")
+	}
+	if !l.allowed("d", t0.Add(20*time.Minute)) {
+		t.Fatal("refused after a token refilled")
+	}
+}
+
+func TestFailureLimitsPrune(t *testing.T) {
+	l := newFailureLimits(rate{n: 2, period: time.Hour}, rate{n: 100, period: time.Hour}, t0)
+	l.fail("a", t0)
+	l.fail("b", t0.Add(59*time.Minute))
+	l.fail("c", t0.Add(61*time.Minute)) // prunes a, whose bucket is full again
+	if len(l.ips) != 2 {
+		t.Fatalf("%d IPs kept, want 2", len(l.ips))
+	}
+}

@@ -117,3 +117,52 @@ func clientIP(r *http.Request) string {
 	parts := strings.Split(values[len(values)-1], ",")
 	return strings.TrimSpace(parts[len(parts)-1])
 }
+
+// failureLimits counts failed attempts per source IP and from all IPs; an IP
+// is refused while either has no tokens left. Successes aren't counted.
+type failureLimits struct {
+	perIP, all rate
+
+	mu     sync.Mutex
+	ips    map[string]bucket
+	total  bucket
+	pruned time.Time
+}
+
+func newFailureLimits(perIP, all rate, now time.Time) *failureLimits {
+	return &failureLimits{perIP: perIP, all: all, ips: map[string]bucket{}, total: fullBucket(all, now)}
+}
+
+// allowed reports whether ip may make another attempt.
+func (l *failureLimits) allowed(ip string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, found := l.ips[ip]
+	return (!found || b.refilled(l.perIP, now) >= 1) && l.total.refilled(l.all, now) >= 1
+}
+
+// fail counts a failed attempt from ip.
+func (l *failureLimits) fail(ip string, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.prune(now)
+	b, found := l.ips[ip]
+	if !found {
+		b = fullBucket(l.perIP, now)
+	}
+	l.ips[ip], _ = b.take(l.perIP, 1, now)
+	l.total, _ = l.total.take(l.all, 1, now)
+}
+
+// prune forgets, at most once a minute, IPs whose bucket is full again.
+func (l *failureLimits) prune(now time.Time) {
+	if now.Sub(l.pruned) < time.Minute {
+		return
+	}
+	l.pruned = now
+	for ip, b := range l.ips {
+		if b.refilled(l.perIP, now) >= l.perIP.n {
+			delete(l.ips, ip)
+		}
+	}
+}
