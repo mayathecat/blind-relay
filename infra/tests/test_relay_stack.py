@@ -56,6 +56,41 @@ def test_no_user_data(template: Template) -> None:
     assert "UserData" not in props
 
 
+def records(template: Template) -> dict[str, dict[str, Any]]:
+    return {
+        r["Properties"]["Type"]: r["Properties"]
+        for r in template.find_resources("AWS::Route53::RecordSet").values()
+    }
+
+
+def test_relay_record_points_to_the_static_ip(template: Template) -> None:
+    a = records(template)["A"]
+    assert a["Name"] == "relay.example.com."
+    assert a["HostedZoneId"] == "Z0000000000EXAMPLE"
+    assert a["ResourceRecords"] == [{"Fn::GetAtt": ["StaticIp", "IpAddress"]}]
+    assert a["TTL"] == "300"
+
+
+def test_caa_allows_only_lets_encrypt_and_amazon(template: Template) -> None:
+    caa = records(template)["CAA"]
+    assert caa["Name"] == "example.com."
+    assert caa["HostedZoneId"] == "Z0000000000EXAMPLE"
+    assert sorted(caa["ResourceRecords"]) == [
+        '0 issue "amazon.com"',
+        '0 issue "letsencrypt.org"',
+        '0 issuewild "amazon.com"',
+    ]
+
+
+def test_hosted_zone_is_imported_not_created(template: Template) -> None:
+    template.resource_count_is("AWS::Route53::HostedZone", 0)
+
+
 def test_nothing_else(template: Template) -> None:
-    types = {r["Type"] for r in template.to_json()["Resources"].values()}
-    assert types == {"AWS::Lightsail::Instance", "AWS::Lightsail::StaticIp"}
+    types = sorted(r["Type"] for r in template.to_json()["Resources"].values())
+    assert types == [
+        "AWS::Lightsail::Instance",
+        "AWS::Lightsail::StaticIp",
+        "AWS::Route53::RecordSet",
+        "AWS::Route53::RecordSet",
+    ]

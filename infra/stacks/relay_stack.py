@@ -1,13 +1,19 @@
-"""The relay's infrastructure: one Lightsail instance with a static IP.
+"""The relay's infrastructure: one Lightsail instance with a static IP, and its DNS.
 
 CDK creates the infrastructure only; scripts/deploy.sh sets up the instance.
 """
 
-from aws_cdk import CfnOutput, Environment, RemovalPolicy, Stack
+from aws_cdk import CfnOutput, Duration, Environment, RemovalPolicy, Stack
 from aws_cdk import aws_lightsail as lightsail
+from aws_cdk import aws_route53 as route53
 from constructs import Construct
 
 REGION = "eu-south-2"  # Spain
+# Created by Route 53 at registration; its name servers match the domain's.
+# Imported, never created: a new zone would get other name servers.
+ZONE_ID = "Z0000000000EXAMPLE"
+ZONE_NAME = "example.com"
+RELAY_HOST = f"relay.{ZONE_NAME}"  # scripts/instance.sh uses this name
 INSTANCE_NAME = "relay"  # scripts/deploy.sh uses these names
 STATIC_IP_NAME = "relay-ip"
 BLUEPRINT = "ubuntu_24_04"
@@ -52,3 +58,33 @@ class RelayStack(Stack):
         static_ip.apply_removal_policy(RemovalPolicy.RETAIN)
 
         CfnOutput(self, "StaticIpAddress", value=static_ip.attr_ip_address)
+
+        zone = route53.HostedZone.from_hosted_zone_attributes(
+            self, "Zone", hosted_zone_id=ZONE_ID, zone_name=ZONE_NAME
+        )
+        route53.ARecord(
+            self,
+            "RelayRecord",
+            zone=zone,
+            record_name=RELAY_HOST,
+            target=route53.RecordTarget.from_ip_addresses(static_ip.attr_ip_address),
+            ttl=Duration.minutes(5),
+        )
+        # The apex's only CAA record set: other stacks add their values here.
+        # Caddy must use Let's Encrypt only (see deploy/Caddyfile).
+        route53.CaaRecord(
+            self,
+            "Caa",
+            zone=zone,
+            values=[
+                route53.CaaRecordValue(
+                    flag=0, tag=route53.CaaTag.ISSUE, value="letsencrypt.org"
+                ),  # Caddy, for the relay
+                route53.CaaRecordValue(
+                    flag=0, tag=route53.CaaTag.ISSUE, value="amazon.com"
+                ),  # ACM, for CloudFront
+                route53.CaaRecordValue(
+                    flag=0, tag=route53.CaaTag.ISSUEWILD, value="amazon.com"
+                ),  # wildcards from ACM only
+            ],
+        )
