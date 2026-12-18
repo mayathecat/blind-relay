@@ -108,6 +108,9 @@ func TestClientIP(t *testing.T) {
 		{"from Caddy", "127.0.0.1:5000", []string{"198.51.100.7"}, "198.51.100.7"},
 		{"spoofed first entry", "127.0.0.1:5000", []string{"10.0.0.1, 198.51.100.7"}, "198.51.100.7"},
 		{"two headers", "127.0.0.1:5000", []string{"10.0.0.1", "198.51.100.7"}, "198.51.100.7"},
+		{"forged, not from Caddy", "192.0.2.1:5000", []string{"198.51.100.7"}, "192.0.2.1"},
+		{"forged, other loopback", "127.0.0.2:5000", []string{"198.51.100.7"}, "127.0.0.2"},
+		{"forged, ipv6 loopback", "[::1]:5000", []string{"198.51.100.7"}, "::1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

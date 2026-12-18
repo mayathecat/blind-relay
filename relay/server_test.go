@@ -79,6 +79,18 @@ func dial(t *testing.T, ts *httptest.Server) *websocket.Conn {
 	return conn
 }
 
+// dialFrom dials as if through Caddy from ip: the test client connects from 127.0.0.1.
+func dialFrom(t *testing.T, ts *httptest.Server, ip string) *websocket.Conn {
+	t.Helper()
+	opts := &websocket.DialOptions{HTTPHeader: http.Header{"X-Forwarded-For": {ip}}}
+	conn, _, err := websocket.Dial(timeout(t), wsURL(ts), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.CloseNow() })
+	return conn
+}
+
 func hostHello(channel string) string {
 	return `{"v":1,"role":"host","channel":"` + channel + `","pass":"` + testPass + `"}`
 }
@@ -418,27 +430,34 @@ func TestHandshakesPerIP(t *testing.T) {
 	expectClose(t, dial(t, ts), CodeRateLimited)
 }
 
+// Behind Caddy every connection comes from 127.0.0.1: the limits go by X-Forwarded-For.
+func TestHandshakesPerForwardedIP(t *testing.T) {
+	cfg := testConfig()
+	cfg.HandshakesPerIPPerMinute = 1
+	_, ts, _ := startRelay(t, cfg)
+
+	a := dialFrom(t, ts, "198.51.100.1")
+	sendText(t, a, hostHello(testChannel))
+	expect(t, a, websocket.MessageText, string(readyMessage(false)))
+	expectClose(t, dialFrom(t, ts, "198.51.100.1"), CodeRateLimited)
+
+	b := dialFrom(t, ts, "198.51.100.2")
+	sendText(t, b, clientHello(testChannel))
+	expect(t, b, websocket.MessageText, string(readyMessage(true)))
+}
+
 func TestConnectionsPerIP(t *testing.T) {
 	cfg := testConfig()
 	cfg.ConnectionsPerIP = 1
 	_, ts, _ := startRelay(t, cfg)
 
-	dialFrom := func(ip string) *websocket.Conn {
-		opts := &websocket.DialOptions{HTTPHeader: http.Header{"X-Forwarded-For": {ip}}}
-		conn, _, err := websocket.Dial(timeout(t), wsURL(ts), opts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { conn.CloseNow() })
-		return conn
-	}
-	a := dialFrom("198.51.100.1")
+	a := dialFrom(t, ts, "198.51.100.1")
 	sendText(t, a, hostHello(testChannel))
 	expect(t, a, websocket.MessageText, string(readyMessage(false)))
 
-	expectClose(t, dialFrom("198.51.100.1"), CodeRateLimited)
+	expectClose(t, dialFrom(t, ts, "198.51.100.1"), CodeRateLimited)
 
-	b := dialFrom("198.51.100.2")
+	b := dialFrom(t, ts, "198.51.100.2")
 	sendText(t, b, clientHello(testChannel))
 	expect(t, b, websocket.MessageText, string(readyMessage(true)))
 }

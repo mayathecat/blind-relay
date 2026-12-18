@@ -102,15 +102,18 @@ func (l *ipLimits) size() int {
 	return len(l.ips)
 }
 
-// clientIP is the last X-Forwarded-For address (set by Caddy), or the TCP peer address.
+// clientIP is the TCP peer address or, on a connection from Caddy (127.0.0.1),
+// the last X-Forwarded-For address. Caddy has no trusted proxies, so it
+// replaces a client's own X-Forwarded-For with the client's address.
 func clientIP(r *http.Request) string {
-	if values := r.Header.Values("X-Forwarded-For"); len(values) > 0 {
-		parts := strings.Split(values[len(values)-1], ",")
-		return strings.TrimSpace(parts[len(parts)-1])
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	values := r.Header.Values("X-Forwarded-For")
+	if host != "127.0.0.1" || len(values) == 0 {
+		return host
+	}
+	parts := strings.Split(values[len(values)-1], ",")
+	return strings.TrimSpace(parts[len(parts)-1])
 }
