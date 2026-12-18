@@ -10,6 +10,9 @@ RELAY_HOST {
 	handle /v1/connect {
 		reverse_proxy 127.0.0.1:8080
 	}
+	handle /v1/redeem {
+		reverse_proxy 127.0.0.1:8080
+	}
 	handle /healthz {
 		reverse_proxy 127.0.0.1:8080
 	}

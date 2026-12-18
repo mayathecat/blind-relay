@@ -45,7 +45,9 @@ install -d -m 0755 /opt/relay
 install -d -m 0750 -o root -g relay /etc/relay
 install -d -m 0750 -o root -g adm /var/log/relay
 install -m 0755 relay /opt/relay/relay
-install -m 0640 -o root -g relay config.json passes /etc/relay/
+install -m 0640 -o root -g relay config.json /etc/relay/
+rm -f /etc/relay/passes # replaced by /var/lib/relay/state.json
+ln -sf /opt/relay/relay /usr/local/bin/relay # for "sudo relay admin"
 install -m 0644 relay.service /etc/systemd/system/relay.service
 install -m 0644 logrotate /etc/logrotate.d/relay
 install -m 0644 Caddyfile /etc/caddy/Caddyfile

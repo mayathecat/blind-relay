@@ -6,8 +6,13 @@ Wants=network-online.target
 [Service]
 User=relay
 Group=relay
-ExecStart=/opt/relay/relay -config /etc/relay/config.json
-# systemd writes the log, so the relay needs no write access anywhere.
+ExecStart=/opt/relay/relay serve -config /etc/relay/config.json
+# systemd writes the log. The relay writes only its state (/var/lib/relay)
+# and its admin socket (/run/relay); only root and the relay can open them.
+StateDirectory=relay
+StateDirectoryMode=0700
+RuntimeDirectory=relay
+RuntimeDirectoryMode=0700
 StandardOutput=append:/var/log/relay/relay.log
 StandardError=append:/var/log/relay/relay.log
 Restart=always
