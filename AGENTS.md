@@ -14,12 +14,12 @@ Generic:
 Project:
 - The relay is Go, the infrastructure is a Python CDK app. Nothing else without asking.
 - Keep protocol rules (handshake validation, admission, close codes, limits) as plain functions, separate from the WebSocket I/O, so they can be unit tested without sockets.
-- Shared state is only the in-memory channel table. Keep it behind one small type; don't add other shared mutable state.
+- Shared state is only the in-memory channel table (`hub`) and the pass and invite store (`store`, saved to the state file). Keep each behind its one small type; don't add other shared mutable state. State rules (redeem, revoke, prune) are plain functions on the `State` value.
 - Timeouts, intervals and limits come from config, never hard-coded, so tests can use short values.
 
 ## Layout
 
-- `relay/`: Go module for the relay: the `relay` package at its root (tests next to the code, in `*_test.go`), the binary in `cmd/relay`.
+- `relay/`: Go module for the relay: the `relay` package at its root (tests next to the code, in `*_test.go`), the binary in `cmd/relay` (`relay serve`, `relay admin`, `relay help`).
 - `infra/`: CDK app, one stack `Relay` (Lightsail instance, static IP, DNS records in the imported `example.com` zone).
 - `deploy/`: what goes on the instance: `setup.sh`, the Caddyfile, the systemd unit, the logrotate config, `measure.sh` (load test).
 - `scripts/`: `deploy.sh`, `ssh.sh` (run a command on the instance), and `instance.sh`, the SSH access they share.
@@ -33,9 +33,11 @@ Root:
 - Install the infra dependencies: `make install`
 - Everything (relay: format, vet, tests with the race detector; infra: lint, types, tests, `cdk synth`; shell syntax): `make check`. Run this before declaring any task done and report the result, including failures.
 - One part only: `make check-relay`, `make check-infra`.
-- Run the relay locally on `ws://127.0.0.1:8080/v1/connect` (`relay/config.dev.json`; the dev relay pass is `dev-pass`): `make run`.
+- Run the relay locally on `ws://127.0.0.1:8080/v1/connect` (`relay/config.dev.json`; the dev relay pass is `dev-pass`; state in `relay/dev/`): `make run`. Admin commands against it: `cd relay && go run ./cmd/relay admin -config config.dev.json help`.
 - Build the Linux binary for the instance (`relay/bin/relay`): `make build`.
-- Deploy (humans only): `scripts/deploy.sh <aws-profile> <passes file>`. Needs the AWS CLI and `jq`.
+- Deploy (humans only): `scripts/deploy.sh <aws-profile>`. Needs the AWS CLI and `jq`.
+- Manage relay passes (humans only): `scripts/ssh.sh <aws-profile> sudo relay admin help` (invite, list, revoke).
+- Check that Caddy hides forged `X-Forwarded-For` headers (needs Docker; run after changing the Caddyfile): `deploy/check-caddy-xff.sh`.
 - Run a command on the instance (humans only): `scripts/ssh.sh <aws-profile> <command>`.
 - Test peers: `make peer ARGS="-role host"` (needs `RELAY_PASS`; prints the channel ID), `make peer ARGS="-role client -channel <ID>"`, or open `tools/testpage.html` in a browser. The CLI defaults to the local relay, the page to the live one: `docs/trying-the-relay.md`.
 - Load test (humans only, against the live relay): `docs/load-test.md`. Against a local relay: `RELAY_PASS=... make loadtest ARGS="-url ws://..."`.
@@ -70,12 +72,12 @@ Ask first:
 - Adding a dependency (state the package, why, and the alternative you considered). Approved already: `github.com/coder/websocket` (relay), `aws-cdk-lib` (infra).
 - Changing the protocol: endpoint, handshake, control messages, close codes or their meaning. Peers depend on it; a breaking change needs a new version (`v: 2`).
 - Changing default limits, or what gets logged.
-- Adding any persistence, storage or new HTTP endpoint (the relay has only `/v1/connect` and `/healthz`).
+- Adding any persistence, storage or new HTTP endpoint (the relay has only `/v1/connect`, `/v1/redeem` and `/healthz`, and stores only `state.json`).
 - Changing the Lightsail bundle, firewall ports, DNS or IAM in `infra/`.
 
 Never:
 - Run `cdk deploy`, `cdk destroy`, `scripts/deploy.sh`, `scripts/ssh.sh`, or anything that changes real AWS resources or the instance. The human deploys.
-- Log, store or parse payloads (binary frames). Never log relay passes, full channel IDs or source IPs.
+- Log, store or parse payloads (binary frames). Never log relay passes, invite codes, their hashes, full channel IDs or source IPs.
 - Commit secrets, relay passes, real pass hashes files, SSH keys or `.env` files. Add new variables to `.env.example` and config fields to `relay/config.example.json`.
 - Disable, skip or weaken a test, lint rule, type check or the race detector to make it pass. Fix the code, or report that you couldn't.
 - Edit generated files (`cdk.out/`). Change the source and regenerate.
@@ -98,7 +100,10 @@ Never:
 - The `example.com` hosted zone is imported by ID (`ZONE_ID`), never created: a new zone gets other name servers and nothing resolves.
 - The apex CAA record set lives in the `Relay` stack. Other stacks add their CAA values to it instead of creating their own (a name has only one CAA record set). Caddy uses Let's Encrypt only, which the CAA records allow; don't loosen them without asking.
 - Lightsail resources have fixed names (`relay`, `relay-ip`; also in `scripts/deploy.sh`). A change that makes CloudFormation replace the instance fails until the name changes too.
-- The passes file is never in the repo; the admin keeps it and passes its path to `deploy.sh`.
+- Relay passes and invites live only in `/var/lib/relay/state.json` on the instance (backed up by the daily snapshot). A change is written to disk (atomically) before it takes effect; a redemption never returns a pass that isn't saved.
+- Source IPs: `X-Forwarded-For` is trusted only on connections from `127.0.0.1`. Never add `trusted_proxies` to the Caddyfile (`make check` refuses it): Caddy then passes on client-sent addresses.
+- In `coder/websocket`, `Close` waits up to 5 s for the close handshake. Closing another connection (replace, revoke) happens in a goroutine, so the caller isn't blocked.
+- Unix socket paths are limited to about 100 bytes: tests put sockets in a short `os.MkdirTemp` directory, not `t.TempDir()`.
 
 ## Where to look
 

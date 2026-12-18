@@ -1,23 +1,24 @@
 # Load test
 
-Milestone 4: 500 concurrent channels through the live relay, with the relay's memory and CPU recorded on the instance. Run from the repo root, after `docs/deploying.md`.
+Milestone 4: 500 concurrent channels through the live relay, with the relay's memory and CPU recorded on the instance. Run from the repo root, after `docs/deploying.md`. Needs `jq`.
 
 The load comes from one machine, so it would hit the per-IP limits (20 connections, 30 handshakes a minute). The test deploys `relay/config.loadtest.json`, which only raises those two, and deploys the normal config again at the end.
 
 ## Steps
 
-1. Create a load-test pass, in a separate passes file that also keeps your real passes:
+1. Deploy the load-test config:
 
    ```sh
-   cp ~/.config/relay/passes ~/.config/relay/passes.loadtest
-   loadpass=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
-   printf '# load test\n%s\n' "$(printf %s "$loadpass" | shasum -a 256 | cut -d' ' -f1)" >> ~/.config/relay/passes.loadtest
+   RELAY_CONFIG=relay/config.loadtest.json scripts/deploy.sh <profile>
    ```
 
-2. Deploy the load-test config and passes:
+2. Get a load-test pass: invite `loadtest`, then redeem the code in the shell you'll run the load from:
 
    ```sh
-   RELAY_CONFIG=relay/config.loadtest.json scripts/deploy.sh <profile> ~/.config/relay/passes.loadtest
+   scripts/ssh.sh <profile> sudo relay admin invite -name loadtest -expires 1d
+   read -r code   # type or paste the invite code, then Enter
+   RELAY_PASS=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}" https://relay.example.com/v1/redeem | jq -r .pass)
+   export RELAY_PASS
    ```
 
 3. Light run: 1 frame/s each way, 64 B, 5 minutes. In a second terminal, start the measuring first (it runs 6 minutes):
@@ -26,23 +27,23 @@ The load comes from one machine, so it would hit the per-IP limits (20 connectio
    scripts/ssh.sh <profile> 'bash -s 360' < deploy/measure.sh
    ```
 
-   Then, in the first terminal (same shell as step 1, so `$loadpass` is set):
+   Then, in the first terminal (same shell as step 2, so `$RELAY_PASS` is set):
 
    ```sh
-   RELAY_PASS=$loadpass make loadtest ARGS="-url wss://relay.example.com/v1/connect"
+   make loadtest ARGS="-url wss://relay.example.com/v1/connect"
    ```
 
 4. Heavy run: 10 frames/s each way, 1 KiB. It needs about 80 Mbit/s of upload from this machine; with less, it measures your connection, not the relay. Measuring again in the second terminal, then:
 
    ```sh
-   RELAY_PASS=$loadpass make loadtest ARGS="-url wss://relay.example.com/v1/connect -rate 10 -size 1024"
+   make loadtest ARGS="-url wss://relay.example.com/v1/connect -rate 10 -size 1024"
    ```
 
-5. Deploy the normal config and passes again (this also revokes the load-test pass):
+5. Deploy the normal config again and revoke the load-test pass:
 
    ```sh
-   scripts/deploy.sh <profile> ~/.config/relay/passes
-   rm ~/.config/relay/passes.loadtest
+   scripts/deploy.sh <profile>
+   scripts/ssh.sh <profile> sudo relay admin revoke loadtest
    ```
 
 6. Paste both outputs of each run (load generator and measuring) to Claude, to record them below.

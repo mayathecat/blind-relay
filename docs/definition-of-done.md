@@ -19,7 +19,7 @@ A task is done only when every item that applies is true. Report anything not me
 
 ## Security and privacy
 - [ ] Payloads are never parsed, stored or logged.
-- [ ] Logs contain no relay passes, full channel IDs or source IPs; the log check test passes.
+- [ ] Logs contain no relay passes, invite codes, their hashes, full channel IDs or source IPs; the log check tests pass.
 - [ ] No identifiers in URLs.
 - [ ] No secrets, relay passes, real pass hashes, keys or `.env` files committed; new variables are in `.env.example`.
 

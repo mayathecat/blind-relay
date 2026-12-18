@@ -25,7 +25,7 @@ The relay is **untrusted for confidentiality**. All payloads are end-to-end encr
 | **Peer** | A connected party: the **host** (Mac) or a **client** (phone) |
 | **Pairing key** | 32-byte secret shared by the host and client via the QR code. Never sent to the relay |
 | **Channel ID** | 32 bytes, derived by the peers from the pairing key: `HKDF-SHA256(key, info = "relay-channel-v1")`, base64url. Opaque to the relay |
-| **Relay pass** | A per-user secret issued by the admin; lets a host use the relay (open channels) |
+| **Relay pass** | A per-user secret the Mac app gets by redeeming an invite code (`relay-invites-spec.md`); lets a host use the relay (open channels) |
 | **Frame** | One WebSocket message |
 
 ## Protocol (v1)
@@ -97,7 +97,7 @@ The relay is **untrusted for confidentiality**. All payloads are end-to-end encr
 
 - Going over a channel limit (bytes or frames) closes only the sending connection with `4429`. A client's host stays and gets `peer online: false`; a host's client is closed with `4404`, as whenever the host leaves.
 - Going over a source IP limit, or a new channel when all are in use: the relay accepts the WebSocket, then closes it with `4429` (browsers can't see the HTTP status of a refused upgrade, but they see close codes).
-- The source IP is the last address in `X-Forwarded-For` (set by Caddy), or the TCP peer address without it.
+- The source IP is the last address in `X-Forwarded-For` on connections from Caddy (`127.0.0.1`), otherwise the TCP peer address. Caddy has no `trusted_proxies`, so it replaces a client's own `X-Forwarded-For` with the client's address (`deploy/check-caddy-xff.sh` checks this).
 
 ## Requirements on peers (informative)
 
@@ -111,19 +111,15 @@ What the relay's design assumes; enforced by the peers, not the relay:
 ## Security
 
 - **TLS only.** Port 80 only redirects to 443 and serves ACME challenges.
-- **Relay passes** are 32 random bytes, sent as base64url without padding. The relay stores only the SHA-256 of the pass string as sent, in a hashes file: one lowercase hex hash per line; blank lines and lines starting with `#` are ignored. The admin adds or revokes a relay pass by editing the file and restarting the service:
-
-  ```sh
-  pass=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
-  printf %s "$pass" | shasum -a 256 | cut -d' ' -f1   # line for the hashes file
-  ```
+- **Relay passes** are 32 random bytes, sent as base64url without padding. The admin never sees one: they create a one-time invite code (`sudo relay admin invite`), the Mac app redeems it at `POST /v1/redeem` and gets the pass. The relay stores only SHA-256 hashes of passes and codes, in its state file. Revoking (`sudo relay admin revoke <name>`) closes the name's hosts with `4401`. See `relay-invites-spec.md` and ADR 0001.
 - **No payload logging, ever.**
 - **Logging minimal metadata:**
   - Per connection: time, role, close code, duration, bytes in/out, and the first 8 characters of `SHA-256(channel ID)`. No full channel IDs, no relay passes. A connection that drops without a close frame is logged with `1006`.
+  - Per redemption and admin command: time, action, name, result. Never invite codes, relay passes or their hashes.
   - The relay writes JSON lines to stdout; systemd appends them to `/var/log/relay/relay.log`, and logrotate keeps them.
   - Source IPs only in rate-limiting state (in memory), not in logs.
   - Logs kept for **7 days**.
-- The service runs as an unprivileged user with no write access outside its log directory.
+- The service runs as an unprivileged user that can write only its state directory (`/var/lib/relay`) and admin socket (`/run/relay`).
 - The OS applies security updates automatically (`unattended-upgrades`) and reboots when one needs it, at 03:00 UTC. Peers reconnect after the reboot (1–2 minutes).
 - SSH: key-only, no passwords. Closed, and opened to the admin's IP only while deploying.
 
@@ -131,9 +127,10 @@ What the relay's design assumes; enforced by the peers, not the relay:
 
 - **Language:** Go. A single static binary, mature WebSocket support (e.g. `github.com/coder/websocket`), low memory per connection.
 - **TLS:** Caddy in front of the relay, with automatic Let's Encrypt certificates. The relay listens on `127.0.0.1` only.
-- **State:** in memory only (the channel table). A restart drops all connections; the peers reconnect.
-- **Config:** one JSON file (`/etc/relay/config.json`, read with Go's standard library): limits and the path to the relay pass hashes file.
-- **Health:** `GET /healthz` returns 200 (through Caddy). No other HTTP endpoints.
+- **State:** the channel table, in memory only: a restart drops all connections; the peers reconnect. Relay passes and invites, in `/var/lib/relay/state.json` (the relay is its only writer).
+- **Config:** one JSON file (`/etc/relay/config.json`, read with Go's standard library): limits, timeouts, the state file and the admin socket.
+- **Binary:** `relay serve` runs the relay, `relay admin` manages passes and invites over the admin socket, `relay help` shows the commands.
+- **HTTP endpoints:** `GET /v1/connect`, `POST /v1/redeem`, and `GET /healthz`, which returns 200 (through Caddy). No others.
 
 ## Infrastructure
 
@@ -158,26 +155,27 @@ Prices and bundles as listed on https://aws.amazon.com/lightsail/pricing/ on 202
   - `CfnInstance` `relay`: Ubuntu 24.04 LTS blueprint, the bundle above, the region's default key pair (never used: see deploying), firewall ports 80 and 443 open to all (IPv4 and IPv6). Port 22 is closed.
   - `CfnStaticIp` `relay-ip`, attached to the instance, so the address survives instance replacement. Kept when the stack is deleted (an unattached static IP is billed).
   - No user data: the deploy script sets up the instance.
+  - A daily automatic snapshot at 02:00 UTC: the backup of `state.json`.
 - **DNS:** the relay is `relay.example.com`. The stack imports the Route 53 hosted zone created at registration (never creates one) and adds an `A` record to the static IP and the apex CAA records (`issue letsencrypt.org`, `issue amazon.com`, `issuewild amazon.com`). Caddy uses Let's Encrypt only. See `docs/specs/domain-switch-spec.md`.
 - **CDK creates the infrastructure only.**
 
 ### Deploying
 
-`scripts/deploy.sh <aws-profile> <passes file>`, run by the admin. It's idempotent: every run brings the instance to the same state.
+`scripts/deploy.sh <aws-profile>`, run by the admin. It's idempotent: every run brings the instance to the same state.
 
 1. Cross-compiles the relay for Linux.
 2. Opens port 22 to the admin's current IP only, and closes it again when it ends, also on failure.
 3. Gets a short-lived SSH key from Lightsail (`get-instance-access-details`). No long-lived SSH key exists. Lightsail returns no host keys, so the first deploy records the instance's host key on the admin's machine (`~/.config/relay/known_hosts`) and later deploys refuse a different one.
-4. Copies the binary, `config.json`, the passes file, the Caddyfile, the systemd unit and the logrotate config, then runs `deploy/setup.sh` on the instance, which installs Caddy and `unattended-upgrades` if missing, creates the `relay` user, puts the files in place and restarts the services.
+4. Copies the binary, `config.json`, the Caddyfile, the systemd unit and the logrotate config, then runs `deploy/setup.sh` on the instance, which installs Caddy and `unattended-upgrades` if missing, creates the `relay` user, puts the files in place and restarts the services.
 5. Checks `https://<host>/healthz`.
 
-The passes file lives only on the admin's machine and the instance, never in the repo. Adding or revoking a relay pass is editing it and running the deploy script.
+Relay passes and invites aren't deployed: they live in the relay's state file on the instance, managed with `sudo relay admin` (through `scripts/ssh.sh`).
 
 On the instance:
 
-- The relay runs as the `relay` user with no write access anywhere: systemd writes its stdout to `/var/log/relay/relay.log`; logrotate rotates it daily and keeps 7.
+- The relay runs as the `relay` user, with write access only to `/var/lib/relay` (its state) and `/run/relay` (its admin socket): systemd writes its stdout to `/var/log/relay/relay.log`; logrotate rotates it daily and keeps 7.
 - Memory (about 400 MB usable): services the relay doesn't need are masked (`multipathd`, `snapd`, `networkd-dispatcher`, `fwupd`; the SSM agent snap is disabled), and a 1 GB swap file is a safety net (`vm.swappiness = 10`).
-- Caddy proxies `/v1/connect` and `/healthz` to the relay and answers everything else with 404. It writes no access logs.
+- Caddy proxies `/v1/connect`, `/v1/redeem` and `/healthz` to the relay and answers everything else with 404. It writes no access logs.
 
 ## Testing
 
@@ -190,7 +188,7 @@ On the instance:
   - oversized frames (4413) and rate limits (4429)
   - frames to an absent peer are dropped, and a peer status message is sent
 - **Load test:** 500 concurrent channels with small frames; record memory and CPU on the target bundle.
-- **Log check:** run the integration tests and confirm the logs contain no payloads, relay passes or full channel IDs.
+- **Log check:** run the integration tests and confirm the logs contain no payloads, relay passes, invite codes, their hashes, full channel IDs or source IPs.
 
 ## Milestones
 
@@ -204,5 +202,4 @@ On the instance:
 
 - Domain name for the relay (and the starter PWA)
 - More than one client per channel (e.g. phone and iPad)? v1 allows one.
-- How the admin hands a relay pass to a user: in the Mac app's first-run screen?
 - Should a client be allowed to wait for the host (instead of 4404), e.g. to wake it later? Not in v1.
