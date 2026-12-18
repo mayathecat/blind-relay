@@ -18,6 +18,9 @@ INSTANCE_NAME = "relay"  # scripts/deploy.sh uses these names
 STATIC_IP_NAME = "relay-ip"
 BLUEPRINT = "ubuntu_24_04"
 BUNDLE = "nano_3_0"  # $5, public IPv4; never an IPv6-only bundle
+# Daily, in UTC: before the 03:00 reboot window of unattended-upgrades.
+# Backs up /var/lib/relay/state.json, the only record of relay passes.
+SNAPSHOT_TIME = "02:00"
 
 
 def open_to_all(port: int) -> lightsail.CfnInstance.PortProperty:
@@ -46,6 +49,15 @@ class RelayStack(Stack):
             networking=lightsail.CfnInstance.NetworkingProperty(
                 ports=[open_to_all(80), open_to_all(443)],
             ),
+            add_ons=[
+                lightsail.CfnInstance.AddOnProperty(
+                    add_on_type="AutoSnapshot",
+                    status="Enabled",
+                    auto_snapshot_add_on_request=lightsail.CfnInstance.AutoSnapshotAddOnProperty(
+                        snapshot_time_of_day=SNAPSHOT_TIME
+                    ),
+                )
+            ],
         )
 
         static_ip = lightsail.CfnStaticIp(

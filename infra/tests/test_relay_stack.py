@@ -51,6 +51,17 @@ def test_static_ip_is_attached_and_kept(template: Template) -> None:
     assert static_ip["UpdateReplacePolicy"] == "Retain"
 
 
+def test_daily_snapshots(template: Template) -> None:
+    props = only(template, "AWS::Lightsail::Instance")["Properties"]
+    assert props["AddOns"] == [
+        {
+            "AddOnType": "AutoSnapshot",
+            "Status": "Enabled",
+            "AutoSnapshotAddOnRequest": {"SnapshotTimeOfDay": "02:00"},
+        }
+    ]
+
+
 def test_no_user_data(template: Template) -> None:
     props = only(template, "AWS::Lightsail::Instance")["Properties"]
     assert "UserData" not in props
