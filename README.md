@@ -1,6 +1,13 @@
 # Relay
 
-A small WebSocket relay that lets a paired phone and Mac talk to each other from anywhere: no open ports, no VPN, no account. Both devices connect out to the relay; it matches them by channel and forwards their frames. The frames are end-to-end encrypted by the devices, so the relay forwards bytes it can't read.
+A small WebSocket relay that lets two paired devices talk to each other from anywhere: no open ports, no VPN, no account. Both connect out to the relay; it matches them by channel and forwards their frames. The frames are end-to-end encrypted by the devices, so the relay forwards bytes it can't read.
+
+The relay knows two roles, not device types:
+
+- The **host** opens a channel. It needs a relay pass, and it has to stay connected: when it leaves, the channel closes.
+- The **client** joins its host's channel. It needs no pass, but it can join only while the host is connected.
+
+The intended use is a Mac as the host, which stays online, and a phone as the client, which connects when it's in use and may drop off when it sleeps. Any device can take either role, though: two phones can pair, but they can only talk while the host phone keeps its app open, because the relay never stores frames for an absent peer.
 
 ```
 phone (client)  ──wss──▶  relay  ◀──wss──  Mac (host)
@@ -12,14 +19,14 @@ It runs as a single Go binary behind Caddy on a $5/month AWS Lightsail instance.
 ## How it works
 
 - **Pairing.** The devices share a 32-byte key once, by QR code or link. Each derives the same **channel ID** from it, so they find each other on the relay without the relay ever seeing the key.
-- **Admission.** A host (the Mac) needs a **relay pass** to open a channel. A client (the phone) can join only while its host is connected, so the relay isn't a free meeting point for strangers.
+- **Admission.** Only hosts with a relay pass open channels, and clients join only while their host is there, so the relay isn't a free meeting point for strangers.
 - **Forwarding.** Binary frames are forwarded unchanged to the other side, or dropped if it isn't there: nothing is queued or stored. Text frames are control messages, sent by the relay only: `ready`, and the other side going online or offline.
 - **Close codes** tell peers what happened: `4401` invalid pass, `4404` host offline, `4409` replaced by a newer connection, `4429` rate limited, and more ([spec](docs/specs/relay-service-spec.md#close-codes)).
 
 ## Privacy and security
 
 - The relay never parses, logs or stores frames. Logs carry metadata only: role, close code, duration, bytes, and an 8-character hash of the channel ID. No passes, invite codes, full channel IDs or IP addresses.
-- **Invites instead of shared passwords.** The admin creates a short one-time invite code; the Mac app redeems it for a relay pass. Nobody, including the admin, ever sees a pass, and the relay stores only hashes. Revoking a name disconnects its hosts at once.
+- **Invites instead of shared passwords.** The admin creates a short one-time invite code; the host app redeems it for a relay pass. Nobody, including the admin, ever sees a pass, and the relay stores only hashes. Revoking a name disconnects its hosts at once.
 - Rate limits per channel and per source IP, a frame size limit, and a cap on open channels, all configurable.
 - TLS from Caddy with Let's Encrypt (the only CA its CAA records allow), automatic security updates, and SSH opened only to the admin's IP while deploying.
 
