@@ -4,18 +4,21 @@ Run these yourself, from the repo root. Needs the AWS CLI, `jq`, Go, uv and Node
 
 ## To go live
 
-1. Once per account and region, bootstrap CDK:
+1. Once per account, bootstrap CDK in both regions the stacks use: `eu-south-2` (`Relay`) and `us-east-1` (`RelayBudget`). Set `ALERT_EMAIL` first (the address that gets the alerts; never commit it, see `.env.example`): every `cdk` command needs it.
 
    ```sh
-   cd infra && npx cdk bootstrap --profile <profile>
+   export ALERT_EMAIL=<your address>
+   cd infra && npx cdk bootstrap --profile <profile> aws://<account>/eu-south-2 aws://<account>/us-east-1
    ```
 
-2. Create the infrastructure (the Lightsail instance, static IP and DNS records). Run `cdk diff` first; if it shows the instance being replaced, stop and find out why:
+2. Create the infrastructure: the Lightsail instance, static IP, DNS records and alarms (`Relay`), and the budget (`RelayBudget`). Run `cdk diff` first; if it shows the instance being replaced, stop and find out why:
 
    ```sh
-   cd infra && npx cdk diff --profile <profile>
-   cd infra && npx cdk deploy --profile <profile>
+   cd infra && npx cdk diff --all --profile <profile>
+   cd infra && npx cdk deploy --all --profile <profile>
    ```
+
+   The first time, AWS emails a verification link for the Lightsail alerts: click it, or no alarm email arrives. Then send yourself a test from the Lightsail console (instance `relay` → Metrics → an alarm → test notification). The budget emails you directly, without verification.
 
    Before step 3, check that `dig +short relay.example.com` prints the static IP. Otherwise Caddy can't get a certificate.
 
@@ -34,6 +37,7 @@ Run these yourself, from the repo root. Needs the AWS CLI, `jq`, Go, uv and Node
 ## Later
 
 - **New relay version, or a config change:** run step 3 again. Relay passes and invites stay: they're in the relay's state file on the instance.
+- **Alerts:** emails for the instance down (`relay-down`), traffic on pace to use up the monthly transfer (`relay-traffic`), CPU about to be throttled (`relay-cpu`), and Lightsail costing more than $7 in a month (the budget `relay-lightsail`). Each alarm emails again when it's over. Traffic and CPU: see the instance's Metrics tab; consider the bigger bundle, or check `relay admin list` for a pass to revoke.
 - **Who has access:** `scripts/ssh.sh <profile> sudo relay admin list`.
 - **Revoke someone:** `scripts/ssh.sh <profile> sudo relay admin revoke <name>`. Their connected hosts are closed at once; the Mac app then shows the invite screen.
 - **All admin commands:** `scripts/ssh.sh <profile> sudo relay admin help`.

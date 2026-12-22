@@ -20,7 +20,7 @@ This changes `infra/` only. Showing who uses the relay (by pass) is a separate s
 
 ## Design
 
-All in the `Relay` stack (`eu-south-2`), as L1 constructs.
+The contact method and alarms in the `Relay` stack (`eu-south-2`). The budget in its own stack, `RelayBudget`, in `us-east-1`: CloudFormation has no `AWS::Budgets::Budget` in `eu-south-2`. All L1 constructs.
 
 ### Email address
 
@@ -47,7 +47,7 @@ On the instance `relay`, each with `contact_protocols=["Email"]`, `notification_
 
 - `budgets.CfnBudget`, monthly, `COST`, limit **$7**, filtered to the service Amazon Lightsail. $5 for the instance, about $1 for snapshots, the rest as margin: about 20 GB of extra transfer.
 - One notification: `ACTUAL` cost `GREATER_THAN` 100% of the limit, emailed to `ALERT_EMAIL` (budgets email directly; no contact method needed).
-- The limit is a constant `BUDGET_USD = 7` next to `BUNDLE`, with a comment to raise it with the bundle.
+- The limit is a constant `BUDGET_USD = 7` in `infra/stacks/budget_stack.py`, with a comment to raise it with the bundle.
 
 ## Not in scope
 
@@ -59,19 +59,18 @@ On the instance `relay`, each with `contact_protocols=["Email"]`, `notification_
 - One contact method, email, with the address passed in.
 - Three alarms on instance `relay` with the metrics, operators, thresholds, periods and missing-data rules above; all notify by email on `ALARM` and `OK`.
 - The traffic threshold equals the pace formula.
-- One budget: monthly, cost, $7, Lightsail only, one actual > 100% notification to the address passed in.
+- `infra/tests/test_budget_stack.py`: the `RelayBudget` stack is in `us-east-1` and holds only one budget: monthly, cost, $7, Lightsail only, one actual > 100% notification to the address passed in.
 - Existing tests still pass: the instance, static IP and DNS records are unchanged.
 
 ## Docs
 
-- `docs/deploying.md`: set `ALERT_EMAIL` before `cdk deploy`; after the first deploy, click the verification link AWS emails, then send a test from the Lightsail console (instance → Metrics → an alarm → test notification).
+- `docs/deploying.md`: bootstrap `us-east-1` too; set `ALERT_EMAIL` and deploy both stacks (`--all`); after the first deploy, click the verification link AWS emails, then send a test from the Lightsail console (instance → Metrics → an alarm → test notification).
 - `docs/specs/relay-service-spec.md`, Infrastructure: one line pointing to this spec.
 - `AGENTS.md`: `ALERT_EMAIL` in the commands for deploy and the infra check.
 
 ## To check before or while deploying
 
 - `cdk diff` shows only new resources: no change to the instance, static IP or DNS.
-- `AWS::Budgets::Budget` deploys from `eu-south-2`. If CloudFormation refuses it there, stop and report; don't add a second stack without asking.
 - Lightsail accepts the evaluation periods above for these metrics. If not, use the nearest allowed value and say so.
 
 ## Report back

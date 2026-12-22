@@ -1,2 +1,3 @@
 relay/bin/
 relay/dev/
+.env

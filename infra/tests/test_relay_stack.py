@@ -4,13 +4,17 @@ import aws_cdk as cdk
 import pytest
 from aws_cdk.assertions import Template
 
-from stacks.relay_stack import REGION, RelayStack
+from stacks.relay_stack import REGION, TRANSFER_BYTES, RelayStack
+
+EMAIL = "admin@example.com"
 
 
 @pytest.fixture(scope="module")
 def template() -> Template:
     app = cdk.App()
-    stack = RelayStack(app, "Relay", env=cdk.Environment(region=REGION))
+    stack = RelayStack(
+        app, "Relay", env=cdk.Environment(region=REGION), alert_email=EMAIL
+    )
     return Template.from_stack(stack)
 
 
@@ -100,8 +104,78 @@ def test_hosted_zone_is_imported_not_created(template: Template) -> None:
 def test_nothing_else(template: Template) -> None:
     types = sorted(r["Type"] for r in template.to_json()["Resources"].values())
     assert types == [
+        "AWS::Lightsail::Alarm",
+        "AWS::Lightsail::Alarm",
+        "AWS::Lightsail::Alarm",
+        "AWS::Lightsail::ContactMethod",
         "AWS::Lightsail::Instance",
         "AWS::Lightsail::StaticIp",
         "AWS::Route53::RecordSet",
         "AWS::Route53::RecordSet",
     ]
+
+
+def test_alerts_go_to_the_email_passed_in(template: Template) -> None:
+    props = only(template, "AWS::Lightsail::ContactMethod")["Properties"]
+    assert props == {"Protocol": "Email", "ContactEndpoint": EMAIL}
+
+
+def alarms(template: Template) -> dict[str, dict[str, Any]]:
+    return {
+        r["Properties"]["AlarmName"]: dict(r)
+        for r in template.find_resources("AWS::Lightsail::Alarm").values()
+    }
+
+
+def test_alarms(template: Template) -> None:
+    got = {
+        name: (
+            a["Properties"]["MetricName"],
+            a["Properties"]["ComparisonOperator"],
+            a["Properties"]["Threshold"],
+            a["Properties"]["EvaluationPeriods"],
+            a["Properties"]["DatapointsToAlarm"],
+            a["Properties"]["TreatMissingData"],
+        )
+        for name, a in alarms(template).items()
+    }
+    assert got == {
+        "relay-down": (
+            "StatusCheckFailed",
+            "GreaterThanOrEqualToThreshold",
+            1,
+            2,
+            2,
+            "breaching",
+        ),
+        "relay-traffic": (
+            "NetworkOut",
+            "GreaterThanThreshold",
+            TRANSFER_BYTES // 2 // (30 * 24 * 12),
+            12,
+            12,
+            "notBreaching",
+        ),
+        "relay-cpu": (
+            "BurstCapacityPercentage",
+            "LessThanOrEqualToThreshold",
+            20,
+            6,
+            6,
+            "notBreaching",
+        ),
+    }
+
+
+def test_traffic_pace_is_about_58_mb_per_5_minutes() -> None:
+    assert TRANSFER_BYTES // 2 // (30 * 24 * 12) == 57_870_370
+
+
+def test_alarms_email_on_alarm_and_ok(template: Template) -> None:
+    for a in alarms(template).values():
+        props = a["Properties"]
+        assert props["MonitoredResourceName"] == {"Ref": "Instance"}
+        assert props["ContactProtocols"] == ["Email"]
+        assert props["NotificationTriggers"] == ["ALARM", "OK"]
+        assert props["NotificationEnabled"] is True
+        assert a["DependsOn"] == ["AlertContact"]

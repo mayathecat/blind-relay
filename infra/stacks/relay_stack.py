@@ -1,4 +1,5 @@
-"""The relay's infrastructure: one Lightsail instance with a static IP, and its DNS.
+"""The relay's infrastructure: one Lightsail instance with a static IP, its DNS,
+and email alarms (docs/specs/relay-alerts-spec.md).
 
 CDK creates the infrastructure only; scripts/deploy.sh sets up the instance.
 """
@@ -18,9 +19,17 @@ INSTANCE_NAME = "relay"  # scripts/deploy.sh uses these names
 STATIC_IP_NAME = "relay-ip"
 BLUEPRINT = "ubuntu_24_04"
 BUNDLE = "nano_3_0"  # $5, public IPv4; never an IPv6-only bundle
+# The bundle's monthly transfer allowance, in and out together. Change it, and
+# BUDGET_USD in budget_stack.py, with the bundle.
+TRANSFER_BYTES = 1_000_000_000_000
 # Daily, in UTC: before the 03:00 reboot window of unattended-upgrades.
 # Backs up /var/lib/relay/state.json, the only record of relay passes.
 SNAPSHOT_TIME = "02:00"
+
+
+# Bytes out per 5-minute period that would use the allowance in 30 days. Every
+# forwarded byte goes in and out once, so out is half of the transfer.
+TRAFFIC_PACE_BYTES = TRANSFER_BYTES // 2 // (30 * 24 * 12)
 
 
 def open_to_all(port: int) -> lightsail.CfnInstance.PortProperty:
@@ -35,7 +44,12 @@ def open_to_all(port: int) -> lightsail.CfnInstance.PortProperty:
 
 class RelayStack(Stack):
     def __init__(
-        self, scope: Construct, construct_id: str, *, env: Environment
+        self,
+        scope: Construct,
+        construct_id: str,
+        *,
+        env: Environment,
+        alert_email: str,
     ) -> None:
         super().__init__(scope, construct_id, env=env)
 
@@ -99,4 +113,57 @@ class RelayStack(Stack):
                     flag=0, tag=route53.CaaTag.ISSUEWILD, value="amazon.com"
                 ),  # wildcards from ACM only
             ],
+        )
+
+        contact = lightsail.CfnContactMethod(
+            self, "AlertContact", protocol="Email", contact_endpoint=alert_email
+        )
+
+        def alarm(
+            name: str,
+            metric: str,
+            operator: str,
+            threshold: float,
+            periods: int,
+            missing: str,
+        ) -> None:
+            lightsail.CfnAlarm(
+                self,
+                name,
+                alarm_name=name,
+                monitored_resource_name=instance.ref,
+                metric_name=metric,
+                comparison_operator=operator,
+                threshold=threshold,
+                evaluation_periods=periods,
+                datapoints_to_alarm=periods,
+                treat_missing_data=missing,
+                contact_protocols=["Email"],
+                notification_triggers=["ALARM", "OK"],
+                notification_enabled=True,
+            ).add_resource_dependency(contact)
+
+        alarm(
+            "relay-down",
+            "StatusCheckFailed",
+            "GreaterThanOrEqualToThreshold",
+            1,
+            2,
+            "breaching",
+        )
+        alarm(
+            "relay-traffic",
+            "NetworkOut",
+            "GreaterThanThreshold",
+            TRAFFIC_PACE_BYTES,
+            12,
+            "notBreaching",
+        )
+        alarm(
+            "relay-cpu",
+            "BurstCapacityPercentage",
+            "LessThanOrEqualToThreshold",
+            20,
+            6,
+            "notBreaching",
         )

@@ -12,7 +12,7 @@ check-relay:
 
 check-infra:
 	cd infra && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
-	cd infra && npx cdk synth -q
+	cd infra && ALERT_EMAIL=admin@example.com npx cdk synth -q
 	for f in scripts/*.sh deploy/*.sh; do bash -n "$$f"; done
 	! grep -q trusted_proxies deploy/Caddyfile # the relay trusts X-Forwarded-For from Caddy only if Caddy sets it itself
 

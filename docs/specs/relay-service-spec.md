@@ -151,11 +151,12 @@ Prices and bundles as listed on https://aws.amazon.com/lightsail/pricing/ on 202
 
 - **CDK app in Python** (`aws-cdk-lib`).
 - Lightsail has only L1 constructs (`aws_lightsail.CfnInstance`, `CfnStaticIp`). That's sufficient here.
-- One stack, `Relay`. Resources:
+- Two stacks: `RelayBudget` in `us-east-1` holds only the monthly budget (see the alerts spec). `Relay`, in the region above, holds the rest:
   - `CfnInstance` `relay`: Ubuntu 24.04 LTS blueprint, the bundle above, the region's default key pair (never used: see deploying), firewall ports 80 and 443 open to all (IPv4 and IPv6). Port 22 is closed.
   - `CfnStaticIp` `relay-ip`, attached to the instance, so the address survives instance replacement. Kept when the stack is deleted (an unattached static IP is billed).
   - No user data: the deploy script sets up the instance.
   - A daily automatic snapshot at 02:00 UTC: the backup of `state.json`.
+  - Email alerts (Lightsail alarms and a monthly budget) for cost, heavy traffic, outages and CPU throttling. See `docs/specs/relay-alerts-spec.md`.
 - **DNS:** the relay is `relay.example.com`. The stack imports the Route 53 hosted zone created at registration (never creates one) and adds an `A` record to the static IP and the apex CAA records (`issue letsencrypt.org`, `issue amazon.com`, `issuewild amazon.com`). Caddy uses Let's Encrypt only. See `docs/specs/domain-switch-spec.md`.
 - **CDK creates the infrastructure only.**
 
