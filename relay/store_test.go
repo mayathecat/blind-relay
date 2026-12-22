@@ -163,3 +163,29 @@ func TestDevStateHasTheDevPass(t *testing.T) {
 		t.Fatal(`"dev-pass" isn't an active pass in state.dev.json`)
 	}
 }
+
+func TestStoreKeepsUsageAcrossRestart(t *testing.T) {
+	st, path := tempStore(t)
+	h := hashString("pass")
+	err := st.update(func(s State) (State, error) {
+		s.Passes = []Pass{{Name: "alice", SHA256: h, Created: t0}}
+		return s, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.addUsage(h, Usage{Connections: 1, Bytes: 5})
+	st.addUsage(h, Usage{Bytes: 7})
+	st.addUsage(h, Usage{}) // nothing: no pending save
+	if err := st.flush(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Usage{Month: Month(time.Now()), Connections: 1, Bytes: 12}
+	if got := again.current().Passes[0].Usage; len(got) != 1 || got[0] != want {
+		t.Fatalf("after restart: %v, want %v", got, want)
+	}
+}

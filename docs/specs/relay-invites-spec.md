@@ -33,7 +33,7 @@ Revoked 1 pass and 1 invite for alice.
 ```
 
 - `invite --name <name> [--expires <duration>]`: default 7 days, maximum 30 days.
-- `list`: invites (pending, redeemed, expired) and passes (active, revoked). Never shows codes or passes.
+- `list`: invites (pending, redeemed, expired) and passes (active, revoked). Never shows codes or passes. Since `relay-usage-spec.md` it also shows each pass's usage this month and last month.
 - `revoke <name>`: revokes all passes and pending invites with that name. Hosts connected with a revoked pass are disconnected immediately with close code `4401`.
 - The admin runs these on the server over SSH.
 

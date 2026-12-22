@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -16,7 +18,7 @@ import (
 // JSON response. Only root and the relay's own user may connect.
 
 type adminRequest struct {
-	Command string   `json:"command"` // invite, list or revoke
+	Command string   `json:"command"` // invite, list, revoke or stats
 	Name    string   `json:"name,omitempty"`
 	Expiry  Duration `json:"expiry,omitempty"` // invite; 0 is the default
 }
@@ -28,26 +30,71 @@ type adminResponse struct {
 	Rows    []ListRow `json:"rows,omitempty"`    // list
 	Passes  int       `json:"passes,omitempty"`  // revoke
 	Invites int       `json:"invites,omitempty"` // revoke
+	Stats   *Stats    `json:"stats,omitempty"`   // stats
+}
+
+// Stats is what's open right now, from the channel table.
+type Stats struct {
+	Channels    int        `json:"channels"`
+	MaxChannels int        `json:"max_channels"`
+	Clients     int        `json:"clients"`
+	Rows        []StatsRow `json:"rows"` // by name
+}
+
+// StatsRow is the open channels and clients of the passes with one name.
+type StatsRow struct {
+	Name     string `json:"name"`
+	Channels int    `json:"channels"`
+	Clients  int    `json:"clients"`
+}
+
+// stats sums the open channels by the name of their host's pass, sorted by name.
+func stats(s State, open []openChannel, maxChannels int) Stats {
+	names := map[string]string{}
+	for _, p := range s.Passes {
+		names[p.SHA256] = p.Name
+	}
+	byName := map[string]StatsRow{}
+	clients := 0
+	for _, c := range open {
+		name := names[c.passHash] // a pass pruned while its host is connected: ""
+		row := byName[name]
+		row.Name, row.Channels = name, row.Channels+1
+		if c.client {
+			row.Clients++
+			clients++
+		}
+		byName[name] = row
+	}
+	rows := slices.SortedFunc(maps.Values(byName), func(a, b StatsRow) int { return strings.Compare(a.Name, b.Name) })
+	if rows == nil {
+		rows = []StatsRow{}
+	}
+	return Stats{Channels: len(open), MaxChannels: maxChannels, Clients: clients, Rows: rows}
 }
 
 // ListRow is one pass or invite, without secrets or hashes.
 type ListRow struct {
-	Name     string     `json:"name"`
-	Kind     string     `json:"kind"` // invite or pass
-	Status   string     `json:"status"`
-	Created  time.Time  `json:"created"`
-	Expires  *time.Time `json:"expires,omitempty"`   // invites
-	LastUsed *time.Time `json:"last_used,omitempty"` // passes
+	Name      string     `json:"name"`
+	Kind      string     `json:"kind"` // invite or pass
+	Status    string     `json:"status"`
+	Created   time.Time  `json:"created"`
+	Expires   *time.Time `json:"expires,omitempty"`    // invites
+	LastUsed  *time.Time `json:"last_used,omitempty"`  // passes
+	ThisMonth *Usage     `json:"this_month,omitempty"` // passes
+	LastMonth *Usage     `json:"last_month,omitempty"` // passes
 }
 
-// listRows lists passes and invites, oldest first.
+// listRows lists passes and invites, oldest first. Usage is for now's month
+// and the one before.
 func listRows(s State, now time.Time) []ListRow {
 	rows := make([]ListRow, 0, len(s.Passes)+len(s.Invites))
 	for _, i := range s.Invites {
 		rows = append(rows, ListRow{Name: i.Name, Kind: "invite", Status: i.Status(now), Created: i.Created, Expires: &i.Expires})
 	}
 	for _, p := range s.Passes {
-		rows = append(rows, ListRow{Name: p.Name, Kind: "pass", Status: p.Status(), Created: p.Created, LastUsed: p.LastUsed})
+		this, last := p.UsageIn(Month(now)), p.UsageIn(PreviousMonth(now))
+		rows = append(rows, ListRow{Name: p.Name, Kind: "pass", Status: p.Status(), Created: p.Created, LastUsed: p.LastUsed, ThisMonth: &this, LastMonth: &last})
 	}
 	slices.SortStableFunc(rows, func(a, b ListRow) int { return a.Created.Compare(b.Created) })
 	return rows
@@ -115,6 +162,9 @@ func (s *Server) admin(req adminRequest, now time.Time) adminResponse {
 		return adminResponse{Rows: listRows(s.store.current(), now)}
 	case "revoke":
 		return s.revoke(req.Name, now)
+	case "stats":
+		st := stats(s.store.current(), s.hub.open(), int(s.cfg.MaxChannels))
+		return adminResponse{Stats: &st}
 	}
 	return adminResponse{Error: fmt.Sprintf("unknown command %q", req.Command)}
 }

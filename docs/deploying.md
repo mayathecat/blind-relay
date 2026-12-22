@@ -38,7 +38,8 @@ Run these yourself, from the repo root. Needs the AWS CLI, `jq`, Go, uv and Node
 
 - **New relay version, or a config change:** run step 3 again. Relay passes and invites stay: they're in the relay's state file on the instance.
 - **Alerts:** emails for the instance down (`relay-down`), traffic on pace to use up the monthly transfer (`relay-traffic`), CPU about to be throttled (`relay-cpu`), and Lightsail costing more than $7 in a month (the budget `relay-lightsail`). Each alarm emails again when it's over. Traffic and CPU: see the instance's Metrics tab; consider the bigger bundle, or check `relay admin list` for a pass to revoke.
-- **Who has access:** `scripts/ssh.sh <profile> sudo relay admin list`.
+- **Who has access, and how much they use:** `scripts/ssh.sh <profile> sudo relay admin list`. For each pass: connections and data this month and last month (UTC, saved hourly).
+- **What's open right now:** `scripts/ssh.sh <profile> sudo relay admin stats`: open channels and clients, by name.
 - **Revoke someone:** `scripts/ssh.sh <profile> sudo relay admin revoke <name>`. Their connected hosts are closed at once; the Mac app then shows the invite screen.
 - **All admin commands:** `scripts/ssh.sh <profile> sudo relay admin help`.
 - **State lost** (instance replaced without a snapshot): every user needs a new invite. Restore from a Lightsail snapshot instead where you can; it's taken daily at 02:00 UTC.

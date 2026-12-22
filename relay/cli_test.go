@@ -83,15 +83,51 @@ func TestFormatAdmin(t *testing.T) {
 	}
 	list := formatAdmin(adminRequest{Command: "list"}, adminResponse{Rows: []ListRow{
 		{Name: "alice", Kind: "invite", Status: "pending", Created: *at("2026-12-18 10:00"), Expires: at("2026-12-25 10:00")},
-		{Name: "bob", Kind: "pass", Status: "active", Created: *at("2026-12-10 09:12"), LastUsed: at("2026-12-18 08:55")},
-		{Name: "carol", Kind: "pass", Status: "active", Created: *at("2026-12-11 09:00")},
+		{Name: "bob", Kind: "pass", Status: "active", Created: *at("2026-12-10 09:12"), LastUsed: at("2026-12-18 08:55"),
+			ThisMonth: &Usage{Connections: 41, Bytes: 1_832_004_512}, LastMonth: &Usage{Connections: 12, Bytes: 90_311_220}},
+		{Name: "carol", Kind: "pass", Status: "active", Created: *at("2026-12-11 09:00"), ThisMonth: &Usage{}, LastMonth: &Usage{}},
 	}})
-	want := `NAME   KIND    STATUS   CREATED           EXPIRES / LAST USED
-alice  invite  pending  2026-12-18 10:00  2026-12-25 10:00
-bob    pass    active   2026-12-10 09:12  2026-12-18 08:55
-carol  pass    active   2026-12-11 09:00  -
+	want := `NAME   KIND    STATUS   CREATED           EXPIRES / LAST USED  THIS MONTH        LAST MONTH
+alice  invite  pending  2026-12-18 10:00  2026-12-25 10:00     -                 -
+bob    pass    active   2026-12-10 09:12  2026-12-18 08:55     1.8 GB, 41 conn.  90.3 MB, 12 conn.
+carol  pass    active   2026-12-11 09:00  -                    0 B, 0 conn.      0 B, 0 conn.
 `
 	if list != want {
 		t.Errorf("list:\n%s\nwant:\n%s", list, want)
+	}
+	stats := formatAdmin(adminRequest{Command: "stats"}, adminResponse{Stats: &Stats{Channels: 3, MaxChannels: 1000, Clients: 2, Rows: []StatsRow{
+		{Name: "alice", Channels: 2, Clients: 1}, {Name: "carol", Channels: 1, Clients: 1},
+	}}})
+	want = `Open channels: 3 of 1000, clients online: 2
+
+NAME   CHANNELS  CLIENTS
+alice  2         1
+carol  1         1
+`
+	if stats != want {
+		t.Errorf("stats:\n%s\nwant:\n%s", stats, want)
+	}
+	if got := formatAdmin(adminRequest{Command: "stats"}, adminResponse{Stats: &Stats{MaxChannels: 1000, Rows: []StatsRow{}}}); got != "Open channels: 0 of 1000, clients online: 0\n" {
+		t.Errorf("stats, none open: %q", got)
+	}
+}
+
+func TestFormatBytes(t *testing.T) {
+	for n, want := range map[int64]string{
+		0: "0 B", 999: "999 B", 1000: "1.0 kB", 1_832_004_512: "1.8 GB", 999_960: "1.0 MB",
+		1_000_000_000_000: "1.0 TB", 12_345_000_000_000_000: "12345.0 TB",
+	} {
+		if got := formatBytes(n); got != want {
+			t.Errorf("formatBytes(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestParseStats(t *testing.T) {
+	if req, err := parseAdmin("stats", nil); err != nil || req.Command != "stats" {
+		t.Fatalf("stats: %+v %v", req, err)
+	}
+	if _, err := parseAdmin("stats", []string{"x"}); err == nil {
+		t.Fatal("stats with an argument accepted")
 	}
 }

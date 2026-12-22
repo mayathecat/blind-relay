@@ -146,3 +146,53 @@ func TestWithLastUsed(t *testing.T) {
 		t.Fatal("WithLastUsed changed the state it was called on")
 	}
 }
+
+func TestWithUsage(t *testing.T) {
+	a, b := hashString("a"), hashString("b")
+	s := State{Passes: []Pass{{Name: "a", SHA256: a}, {Name: "b", SHA256: b}}}
+	add := func(s State, month string, conns, bytes int64) State {
+		return s.WithUsage(map[string]Usage{a: {Connections: conns, Bytes: bytes}, "unknown": {Connections: 9}}, month)
+	}
+
+	s1 := add(s, "2026-11", 1, 100)
+	s2 := add(s1, "2026-11", 2, 50)
+	s3 := add(s2, "2026-12", 1, 7)
+	s4 := add(s3, "2027-01", 0, 1)
+
+	for name, tt := range map[string]struct {
+		got, want []Usage
+	}{
+		"first":       {s1.Passes[0].Usage, []Usage{{"2026-11", 1, 100}}},
+		"same month":  {s2.Passes[0].Usage, []Usage{{"2026-11", 3, 150}}},
+		"new month":   {s3.Passes[0].Usage, []Usage{{"2026-12", 1, 7}, {"2026-11", 3, 150}}},
+		"at most two": {s4.Passes[0].Usage, []Usage{{"2027-01", 0, 1}, {"2026-12", 1, 7}}},
+		"not in add":  {s4.Passes[1].Usage, nil},
+	} {
+		if !reflect.DeepEqual(tt.got, tt.want) {
+			t.Errorf("%s: %v, want %v", name, tt.got, tt.want)
+		}
+	}
+	if s.Passes[0].Usage != nil || len(s2.Passes[0].Usage) != 1 || s2.Passes[0].Usage[0].Connections != 3 {
+		t.Fatal("WithUsage changed the state it was called on")
+	}
+}
+
+func TestUsageIn(t *testing.T) {
+	p := Pass{Usage: []Usage{{"2026-12", 1, 7}, {"2026-11", 3, 150}}}
+	if got := p.UsageIn("2026-11"); got != (Usage{"2026-11", 3, 150}) {
+		t.Errorf("2026-11: %v", got)
+	}
+	if got := p.UsageIn("2027-01"); got != (Usage{Month: "2027-01"}) {
+		t.Errorf("2027-01: %v", got)
+	}
+}
+
+func TestMonths(t *testing.T) {
+	jan := time.Date(2027, 1, 31, 23, 0, 0, 0, time.UTC)
+	if Month(jan) != "2027-01" || PreviousMonth(jan) != "2026-12" {
+		t.Errorf("Month %s, PreviousMonth %s", Month(jan), PreviousMonth(jan))
+	}
+	if got := Month(jan.In(time.FixedZone("+02", 2*3600))); got != "2027-01" {
+		t.Errorf("Month in another zone: %s", got)
+	}
+}

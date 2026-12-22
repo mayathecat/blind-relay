@@ -26,9 +26,11 @@ const adminHelp = `Usage: relay admin [-config FILE] COMMAND
 Commands:
   invite -name NAME [-expires DAYS]   create a one-time invite code for NAME, e.g. -expires 7d
                                        (default and maximum: invite_expiry and invite_max_expiry in the config)
-  list                                 list invites and relay passes (never codes or passes)
+  list                                 list invites and relay passes (never codes or passes), with
+                                       each pass's connections and data this month and last month (UTC)
   revoke NAME                          revoke NAME's relay passes and pending invites;
                                        hosts connected with them are closed with 4401
+  stats                                open channels and clients right now, by name
   help                                 show this help
 
 The admin commands talk to the running relay over its admin socket, so run them as root.
@@ -37,6 +39,7 @@ A name is 1 to 64 characters: a-z, 0-9, '.', '_' and '-'.
 Examples:
   sudo relay admin invite -name alice -expires 7d
   sudo relay admin list
+  sudo relay admin stats
   sudo relay admin revoke alice
 `
 
@@ -130,11 +133,11 @@ func parseAdmin(cmd string, args []string) (adminRequest, error) {
 			expiry = d
 		}
 		return adminRequest{Command: "invite", Name: *name, Expiry: Duration(expiry)}, nil
-	case "list":
+	case "list", "stats":
 		if len(args) > 0 {
-			return adminRequest{}, fmt.Errorf("list takes no arguments")
+			return adminRequest{}, fmt.Errorf("%s takes no arguments", cmd)
 		}
-		return adminRequest{Command: "list"}, nil
+		return adminRequest{Command: cmd}, nil
 	case "revoke":
 		if len(args) != 1 {
 			return adminRequest{}, fmt.Errorf("revoke takes one name")
@@ -153,10 +156,12 @@ func formatAdmin(req adminRequest, resp adminResponse) string {
 		return fmt.Sprintf("Invite for %s, expires %s UTC:\n  %s\n", req.Name, resp.Expires.UTC().Format(timeLayout), resp.Code)
 	case "revoke":
 		return fmt.Sprintf("Revoked %s and %s for %s.\n", plural(resp.Passes, "pass", "passes"), plural(resp.Invites, "invite", "invites"), req.Name)
+	case "stats":
+		return formatStats(*resp.Stats)
 	}
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tKIND\tSTATUS\tCREATED\tEXPIRES / LAST USED")
+	fmt.Fprintln(w, "NAME\tKIND\tSTATUS\tCREATED\tEXPIRES / LAST USED\tTHIS MONTH\tLAST MONTH")
 	for _, r := range resp.Rows {
 		when := "-"
 		if r.Expires != nil {
@@ -164,10 +169,53 @@ func formatAdmin(req adminRequest, resp adminResponse) string {
 		} else if r.LastUsed != nil {
 			when = r.LastUsed.UTC().Format(timeLayout)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.Name, r.Kind, r.Status, r.Created.UTC().Format(timeLayout), when)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Name, r.Kind, r.Status, r.Created.UTC().Format(timeLayout), when, formatUsage(r.ThisMonth), formatUsage(r.LastMonth))
 	}
 	w.Flush()
 	return b.String()
+}
+
+func formatStats(s Stats) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Open channels: %d of %d, clients online: %d\n", s.Channels, s.MaxChannels, s.Clients)
+	if len(s.Rows) == 0 {
+		return b.String()
+	}
+	b.WriteString("\n")
+	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "NAME\tCHANNELS\tCLIENTS")
+	for _, r := range s.Rows {
+		name := r.Name
+		if name == "" {
+			name = "(pruned pass)"
+		}
+		fmt.Fprintf(w, "%s\t%d\t%d\n", name, r.Channels, r.Clients)
+	}
+	w.Flush()
+	return b.String()
+}
+
+// formatUsage is "1.8 GB, 41 conn.", or "-" for an invite.
+func formatUsage(u *Usage) string {
+	if u == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%s, %d conn.", formatBytes(u.Bytes), u.Connections)
+}
+
+// formatBytes uses decimal units with one decimal, like the transfer allowance.
+func formatBytes(n int64) string {
+	if n < 1000 {
+		return fmt.Sprintf("%d B", n)
+	}
+	v, units := float64(n), []string{"kB", "MB", "GB", "TB"}
+	for i, u := range units {
+		v /= 1000
+		if v < 999.95 || i == len(units)-1 {
+			return fmt.Sprintf("%.1f %s", v, u)
+		}
+	}
+	return ""
 }
 
 func plural(n int, one, many string) string {

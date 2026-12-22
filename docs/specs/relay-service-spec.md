@@ -111,7 +111,7 @@ What the relay's design assumes; enforced by the peers, not the relay:
 ## Security
 
 - **TLS only.** Port 80 only redirects to 443 and serves ACME challenges.
-- **Relay passes** are 32 random bytes, sent as base64url without padding. The admin never sees one: they create a one-time invite code (`sudo relay admin invite`), the Mac app redeems it at `POST /v1/redeem` and gets the pass. The relay stores only SHA-256 hashes of passes and codes, in its state file. Revoking (`sudo relay admin revoke <name>`) closes the name's hosts with `4401`. See `relay-invites-spec.md` and ADR 0001.
+- **Relay passes** are 32 random bytes, sent as base64url without padding. The admin never sees one: they create a one-time invite code (`sudo relay admin invite`), the Mac app redeems it at `POST /v1/redeem` and gets the pass. The relay stores only SHA-256 hashes of passes and codes, in its state file. Revoking (`sudo relay admin revoke <name>`) closes the name's hosts with `4401`. See `relay-invites-spec.md` and ADR 0001. Usage per pass (monthly totals) and the live view (`relay admin stats`): `relay-usage-spec.md` and ADR 0002.
 - **No payload logging, ever.**
 - **Logging minimal metadata:**
   - Per connection: time, role, close code, duration, bytes in/out, and the first 8 characters of `SHA-256(channel ID)`. No full channel IDs, no relay passes. A connection that drops without a close frame is logged with `1006`.
@@ -127,7 +127,7 @@ What the relay's design assumes; enforced by the peers, not the relay:
 
 - **Language:** Go. A single static binary, mature WebSocket support (e.g. `github.com/coder/websocket`), low memory per connection.
 - **TLS:** Caddy in front of the relay, with automatic Let's Encrypt certificates. The relay listens on `127.0.0.1` only.
-- **State:** the channel table, in memory only: a restart drops all connections; the peers reconnect. Relay passes and invites, in `/var/lib/relay/state.json` (the relay is its only writer).
+- **State:** the channel table, in memory only: a restart drops all connections; the peers reconnect. Relay passes (with their monthly usage) and invites, in `/var/lib/relay/state.json` (the relay is its only writer).
 - **Config:** one JSON file (`/etc/relay/config.json`, read with Go's standard library): limits, timeouts, the state file and the admin socket.
 - **Binary:** `relay serve` runs the relay, `relay admin` manages passes and invites over the admin socket, `relay help` shows the commands.
 - **HTTP endpoints:** `GET /v1/connect`, `POST /v1/redeem`, and `GET /healthz`, which returns 200 (through Caddy). No others.

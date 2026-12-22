@@ -22,6 +22,28 @@ type Pass struct {
 	Created  time.Time  `json:"created"`
 	LastUsed *time.Time `json:"last_used"`
 	Revoked  *time.Time `json:"revoked"`
+	Usage    []Usage    `json:"usage,omitempty"` // newest month first, at most usageMonths
+}
+
+// Usage is a pass's connections and data bytes (both directions) in a month.
+type Usage struct {
+	Month       string `json:"month"` // YYYY-MM, UTC
+	Connections int64  `json:"connections"`
+	Bytes       int64  `json:"bytes"`
+}
+
+// usageMonths: this month and last month.
+const usageMonths = 2
+
+// Month is t's month in UTC, as YYYY-MM.
+func Month(t time.Time) string {
+	return t.UTC().Format("2006-01")
+}
+
+// PreviousMonth is the month before t's, in UTC, as YYYY-MM.
+func PreviousMonth(t time.Time) string {
+	y, m, _ := t.UTC().Date()
+	return Month(time.Date(y, m-1, 1, 0, 0, 0, 0, time.UTC))
 }
 
 // Invite is an invite code, stored as the SHA-256 of the normalized code.
@@ -141,6 +163,37 @@ func (s State) WithLastUsed(used map[string]time.Time) State {
 		return p
 	})
 	return s
+}
+
+// WithUsage adds the usage in add (by pass hash; Month is ignored) to month.
+// A new month starts a new entry; older entries beyond usageMonths are dropped.
+func (s State) WithUsage(add map[string]Usage, month string) State {
+	s.Passes = mapSlice(s.Passes, func(p Pass) Pass {
+		u, ok := add[p.SHA256]
+		if !ok {
+			return p
+		}
+		current := Usage{Month: month}
+		rest := p.Usage
+		if len(rest) > 0 && rest[0].Month == month {
+			current, rest = rest[0], rest[1:]
+		}
+		current.Connections += u.Connections
+		current.Bytes += u.Bytes
+		p.Usage = append([]Usage{current}, rest[:min(len(rest), usageMonths-1)]...)
+		return p
+	})
+	return s
+}
+
+// UsageIn is the pass's usage in month, zero if there's none.
+func (p Pass) UsageIn(month string) Usage {
+	for _, u := range p.Usage {
+		if u.Month == month {
+			return u
+		}
+	}
+	return Usage{Month: month}
 }
 
 func mapSlice[T any](in []T, f func(T) T) []T {

@@ -87,15 +87,39 @@ func (h *hub) other(id string, r Role) *peer {
 
 // hostsWith returns the hosts connected with one of the relay pass hashes.
 func (h *hub) hostsWith(passHashes []string) []*peer {
+	return slices.DeleteFunc(h.hosts(), func(p *peer) bool { return !slices.Contains(passHashes, p.passHash) })
+}
+
+// hosts returns the connected hosts.
+func (h *hub) hosts() []*peer {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var hosts []*peer
 	for _, c := range h.channels {
-		if c.host != nil && slices.Contains(passHashes, c.host.passHash) {
+		if c.host != nil {
 			hosts = append(hosts, c.host)
 		}
 	}
 	return hosts
+}
+
+// openChannel is an open channel's host pass and whether a client is on it.
+type openChannel struct {
+	passHash string
+	client   bool
+}
+
+// open returns the open channels.
+func (h *hub) open() []openChannel {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	open := make([]openChannel, 0, len(h.channels))
+	for _, c := range h.channels {
+		if c.host != nil {
+			open = append(open, openChannel{passHash: c.host.passHash, client: c.client != nil})
+		}
+	}
+	return open
 }
 
 func (h *hub) size() int {

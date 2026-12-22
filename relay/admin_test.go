@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -177,5 +178,37 @@ func TestMainAdminEndToEnd(t *testing.T) {
 	code, _, errOut := run("admin", "-config", config, "revoke", "alice")
 	if code != 1 || !strings.Contains(errOut, "no active passes or pending invites for alice") {
 		t.Fatalf("revoke again: %d %q", code, errOut)
+	}
+}
+
+func TestStats(t *testing.T) {
+	a, b := hashString("a"), hashString("b")
+	s := State{Passes: []Pass{{Name: "alice", SHA256: a}, {Name: "alice", SHA256: b}, {Name: "bob", SHA256: hashString("c")}}}
+	got := stats(s, []openChannel{{a, true}, {b, false}, {"pruned", true}}, 10)
+	want := Stats{Channels: 3, MaxChannels: 10, Clients: 2, Rows: []StatsRow{{"", 1, 1}, {"alice", 2, 1}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("stats: %+v, want %+v", got, want)
+	}
+	if got := stats(s, nil, 10); got.Channels != 0 || got.Rows == nil || len(got.Rows) != 0 {
+		t.Fatalf("none open: %+v", got)
+	}
+}
+
+func TestListRowsUsage(t *testing.T) {
+	now := time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC)
+	s := State{Passes: []Pass{
+		{Name: "a", Usage: []Usage{{"2027-01", 2, 20}, {"2026-12", 1, 10}}},
+		{Name: "b", Usage: []Usage{{"2026-12", 1, 10}}},
+		{Name: "c", Usage: []Usage{{"2026-11", 1, 10}}},
+	}}
+	for i, want := range [][2]Usage{
+		{{"2027-01", 2, 20}, {"2026-12", 1, 10}},
+		{{Month: "2027-01"}, {"2026-12", 1, 10}},
+		{{Month: "2027-01"}, {Month: "2026-12"}},
+	} {
+		r := listRows(s, now)[i]
+		if *r.ThisMonth != want[0] || *r.LastMonth != want[1] {
+			t.Errorf("%s: %v %v, want %v", r.Name, *r.ThisMonth, *r.LastMonth, want)
+		}
 	}
 }

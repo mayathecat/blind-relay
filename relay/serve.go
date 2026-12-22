@@ -33,7 +33,7 @@ func serve(cfg Config, log *slog.Logger) error {
 	return srv.ListenAndServe()
 }
 
-// maintain saves pass uses and prunes the state at the configured intervals.
+// maintain saves pass uses and usage, and prunes the state, at the configured intervals.
 func (s *Server) maintain(ctx context.Context) {
 	save := time.NewTicker(time.Duration(s.cfg.StateSaveInterval))
 	defer save.Stop()
@@ -44,12 +44,21 @@ func (s *Server) maintain(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-save.C:
-			if err := s.store.flush(); err != nil {
-				s.log.Error("saving the state", "error", err.Error())
-			}
+			s.save()
 		case <-prune.C:
 			s.prune()
 		}
+	}
+}
+
+// save adds the bytes of connected hosts to their passes' usage and saves the
+// pass uses and usage.
+func (s *Server) save() {
+	for _, host := range s.hub.hosts() {
+		s.reportUsage(host)
+	}
+	if err := s.store.flush(); err != nil {
+		s.log.Error("saving the state", "error", err.Error())
 	}
 }
 

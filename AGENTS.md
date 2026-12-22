@@ -36,7 +36,7 @@ Root:
 - Run the relay locally on `ws://127.0.0.1:8080/v1/connect` (`relay/config.dev.json`; the dev relay pass is `dev-pass`; state in `relay/dev/`): `make run`. Admin commands against it: `cd relay && go run ./cmd/relay admin -config config.dev.json help`.
 - Build the Linux binary for the instance (`relay/bin/relay`): `make build`.
 - Deploy (humans only): `scripts/deploy.sh <aws-profile>`. Needs the AWS CLI and `jq`. Every `cdk` command needs `ALERT_EMAIL` (`.env.example`); `make check` sets a placeholder.
-- Manage relay passes (humans only): `scripts/ssh.sh <aws-profile> sudo relay admin help` (invite, list, revoke).
+- Manage relay passes (humans only): `scripts/ssh.sh <aws-profile> sudo relay admin help` (invite, list, revoke, stats).
 - Check that Caddy hides forged `X-Forwarded-For` headers (needs Docker; run after changing the Caddyfile): `deploy/check-caddy-xff.sh`.
 - Run a command on the instance (humans only): `scripts/ssh.sh <aws-profile> <command>`.
 - Test peers: `make peer ARGS="-role host"` (needs `RELAY_PASS`; prints the channel ID), `make peer ARGS="-role client -channel <ID>"`, or open `tools/testpage.html` in a browser. The CLI defaults to the local relay, the page to the live one: `docs/trying-the-relay.md`.

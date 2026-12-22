@@ -71,6 +71,26 @@ type peer struct {
 	closeCode atomic.Int32 // the first code the relay closed it with
 	bytesIn   atomic.Int64 // data bytes received from the peer
 	bytesOut  atomic.Int64 // data bytes forwarded to the peer
+	reported  atomic.Int64 // bytes in and out already added to the pass's usage
+}
+
+// unreported returns the bytes in and out since the last call, and marks them
+// reported. Safe to call from the connection and from a save at the same time.
+func (p *peer) unreported() int64 {
+	for {
+		prev, total := p.reported.Load(), p.bytesIn.Load()+p.bytesOut.Load()
+		if total <= prev {
+			return 0
+		}
+		if p.reported.CompareAndSwap(prev, total) {
+			return total - prev
+		}
+	}
+}
+
+// reportUsage adds a host's bytes since the last report to its pass's usage.
+func (s *Server) reportUsage(host *peer) {
+	s.store.addUsage(host.passHash, Usage{Bytes: host.unreported()})
 }
 
 func (p *peer) send(typ websocket.MessageType, data []byte) error {
@@ -130,6 +150,10 @@ func (s *Server) serve(ip string, p *peer) (Hello, error) {
 		return hello, errClosed
 	}
 	defer s.leave(hello, p)
+	if hello.Role == Host {
+		s.store.addUsage(p.passHash, Usage{Connections: 1})
+		defer s.reportUsage(p)
+	}
 	// A revocation between the handshake and join didn't find this host in the
 	// channel table; now that it's there, a later one will.
 	if hello.Role == Host && !s.store.activePass(p.passHash) {
