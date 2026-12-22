@@ -12,7 +12,7 @@ Generic:
 - Be concise and to the point when talking to me: short answers, no filler.
 
 Project:
-- The relay is Go, the infrastructure is a Python CDK app. Nothing else without asking.
+- The relay is Go, the infrastructure is a Python CDK app, the sample chat is Go and browser JavaScript (no build step, no npm dependencies). Nothing else without asking.
 - Keep protocol rules (handshake validation, admission, close codes, limits) as plain functions, separate from the WebSocket I/O, so they can be unit tested without sockets.
 - Shared state is only the in-memory channel table (`hub`) and the pass and invite store (`store`, saved to the state file). Keep each behind its one small type; don't add other shared mutable state. State rules (redeem, revoke, prune) are plain functions on the `State` value.
 - Timeouts, intervals and limits come from config, never hard-coded, so tests can use short values.
@@ -24,22 +24,22 @@ Project:
 - `deploy/`: what goes on the instance: `setup.sh`, the Caddyfile, the systemd unit, the logrotate config, `measure.sh` (load test).
 - `scripts/`: `deploy.sh`, `ssh.sh` (run a command on the instance), and `instance.sh`, the SSH access they share.
 - `relay/cmd/loadtest`: the load generator.
-- `relay/cmd/peer` and `tools/testpage.html`: test peers (CLI and browser), plain text, not encrypted.
+- `examples/chat/`: the sample app, an end-to-end encrypted chat: a Go host (`host/`, its own module) and a browser client (`web/`). Both check `testdata/vectors.json`. Spec: `docs/specs/sample-chat-spec.md`.
 - `docs/`: spec, ADRs, definition of done.
 
 ## Commands
 
 Root:
 - Install the infra dependencies: `make install`
-- Everything (relay: format, vet, tests with the race detector; infra: lint, types, tests, `cdk synth`; shell syntax): `make check`. Run this before declaring any task done and report the result, including failures.
-- One part only: `make check-relay`, `make check-infra`.
+- Everything (relay and the chat host: format, vet, tests with the race detector; the chat page: `node --test`; infra: lint, types, tests, `cdk synth`; shell syntax): `make check`. Run this before declaring any task done and report the result, including failures.
+- One part only: `make check-relay`, `make check-chat`, `make check-infra`.
 - Run the relay locally on `ws://127.0.0.1:8080/v1/connect` (`relay/config.dev.json`; the dev relay pass is `dev-pass`; state in `relay/dev/`): `make run`. Admin commands against it: `cd relay && go run ./cmd/relay admin -config config.dev.json help`.
 - Build the Linux binary for the instance (`relay/bin/relay`): `make build`.
 - Deploy (humans only): `scripts/deploy.sh <aws-profile>`. Needs the AWS CLI and `jq`. Every `cdk` command needs `ALERT_EMAIL` (`.env.example`); `make check` sets a placeholder.
 - Manage relay passes (humans only): `scripts/ssh.sh <aws-profile> sudo relay admin help` (invite, list, revoke, stats).
 - Check that Caddy hides forged `X-Forwarded-For` headers (needs Docker; run after changing the Caddyfile): `deploy/check-caddy-xff.sh`.
 - Run a command on the instance (humans only): `scripts/ssh.sh <aws-profile> <command>`.
-- Test peers: `make peer ARGS="-role host"` (needs `RELAY_PASS`; prints the channel ID), `make peer ARGS="-role client -channel <ID>"`, or open `tools/testpage.html` in a browser. The CLI defaults to the local relay, the page to the live one: `docs/trying-the-relay.md`.
+- Sample chat: `RELAY_PASS=... make chat` (host, local relay by default; `ARGS="-url ..."` for another), then open the pairing link it prints: `docs/trying-the-relay.md`.
 - Load test (humans only, against the live relay): `docs/load-test.md`. Against a local relay: `RELAY_PASS=... make loadtest ARGS="-url ws://..."`.
 
 Relay (run from `relay/`):
@@ -112,4 +112,4 @@ Never:
 - Definition of done: `docs/definition-of-done.md`
 - Deploying (the human's steps): `docs/deploying.md`
 - Load test steps and results: `docs/load-test.md`
-- Trying the relay with the test peers: `docs/trying-the-relay.md`
+- Trying the relay with the sample chat: `docs/trying-the-relay.md`

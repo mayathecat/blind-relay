@@ -1,14 +1,20 @@
-.PHONY: install check check-relay check-infra run build loadtest peer
+.PHONY: install check check-relay check-infra check-chat run build loadtest chat
 
 install:
 	cd infra && uv sync && npm ci
 
-check: check-relay check-infra
+check: check-relay check-infra check-chat
 
 check-relay:
 	cd relay && test -z "$$(gofmt -l . | tee /dev/stderr)"
 	cd relay && go vet ./...
 	cd relay && go test -race ./...
+
+check-chat:
+	cd examples/chat/host && test -z "$$(gofmt -l . | tee /dev/stderr)"
+	cd examples/chat/host && go vet ./...
+	cd examples/chat/host && go test -race ./...
+	node --test examples/chat/web/chat.test.js
 
 check-infra:
 	cd infra && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
@@ -31,7 +37,7 @@ build:
 loadtest:
 	cd relay && go run ./cmd/loadtest $(ARGS)
 
-# Test peer: stdin lines go out as frames, what arrives is printed. ARGS go to the peer,
-# e.g. ARGS="-role host" (needs RELAY_PASS) or ARGS="-role client -channel <ID>".
-peer:
-	cd relay && go run ./cmd/peer $(ARGS)
+# The sample chat's host (examples/chat): needs RELAY_PASS; prints the pairing link for the
+# browser. ARGS go to the host, e.g. ARGS="-url wss://relay.example.com/v1/connect".
+chat:
+	cd examples/chat/host && go run . $(ARGS)

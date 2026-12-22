@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay chat</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 40rem; height: 100dvh; display: flex; flex-direction: column; padding: 0 1rem; box-sizing: border-box; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+  h1 { font-size: 1.2rem; }
+  #status { font-size: 0.9rem; opacity: 0.8; }
+  #log { flex: 1; overflow-y: auto; border: 1px solid #8884; border-radius: 0.5rem; padding: 0.5rem; }
+  #log p { margin: 0.25rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #log .me { text-align: right; }
+  #log .info { font-size: 0.85rem; opacity: 0.7; }
+  form { display: flex; gap: 0.5rem; margin: 0.75rem 0; }
+  #text { flex: 1; font: inherit; padding: 0.5rem; }
+  button { font: inherit; padding: 0.5rem 0.9rem; }
+  footer { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Relay chat</h1>
+  <span id="status">not paired</span>
+</header>
+<div id="log" aria-live="polite"></div>
+<form id="send">
+  <input id="text" autocomplete="off" placeholder="Message" aria-label="Message">
+  <button>Send</button>
+</form>
+<footer>
+  <button id="reconnect" type="button" hidden>Reconnect</button>
+  <button id="forget" type="button">Forget pairing</button>
+</footer>
+
+<script src="chat.js"></script>
+<script>
+"use strict";
+// The client side of the sample chat (see ../README.md). Pairing comes from
+// the link the host prints; the crypto is in chat.js.
+
+const MEANINGS = {
+  4400: "protocol error", 4401: "invalid relay pass", 4404: "host offline",
+  4408: "handshake timeout", 4409: "replaced by another browser or tab",
+  4413: "frame too large", 4429: "rate limit exceeded, or the relay is full", 1006: "connection lost",
+};
+const STOP = new Set([4400, 4409]); // retrying can't help: a bug, or another tab took over
+const MIN_BACKOFF = 1000, MAX_BACKOFF = 60000;
+const STORE = "relay-chat"; // localStorage key: { key, relay }
+
+const $ = (id) => document.getElementById(id);
+
+// The one piece of mutable state: the connection and what it has seen.
+const s = { keys: null, relay: "", ws: null, ready: false, online: false, sent: 0n, seen: 0n, attempt: 0, timer: 0, queue: Promise.resolve() };
+
+function show(text, cls = "info") {
+  const p = document.createElement("p");
+  p.textContent = text;
+  p.className = cls;
+  $("log").append(p);
+  p.scrollIntoView({ block: "end" });
+}
+
+function setStatus(text) {
+  $("status").textContent = text;
+}
+
+// The pairing: from the link's fragment (then removed from the address bar), else from localStorage.
+function readPairing() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (params.has("k") && params.has("r")) {
+    localStorage.setItem(STORE, JSON.stringify({ key: params.get("k"), relay: params.get("r") }));
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  try {
+    const { key, relay } = JSON.parse(localStorage.getItem(STORE));
+    const raw = Chat.fromB64url(key);
+    return raw.length === 32 && relay ? { key: raw, relay } : null;
+  } catch {
+    return null;
+  }
+}
+
+function connect() {
+  clearTimeout(s.timer);
+  s.timer = 0;
+  setStatus("connecting");
+  const ws = new WebSocket(s.relay);
+  ws.binaryType = "arraybuffer";
+  Object.assign(s, { ws, ready: false, online: false });
+  ws.onopen = () => ws.send(JSON.stringify({ v: 1, role: "client", channel: s.keys.channel }));
+  ws.onmessage = (e) => {
+    if (typeof e.data === "string") return control(JSON.parse(e.data));
+    // One at a time, so frames are checked against the sequence in the order they came.
+    s.queue = s.queue.then(async () => {
+      const got = await Chat.receive(s.keys.recv, new Uint8Array(e.data), s.seen);
+      if (!got) return show("dropped a frame: it didn't decrypt, or was a replay");
+      s.seen = got.seq;
+      show(got.message, "peer");
+    });
+  };
+  ws.onclose = (e) => {
+    if (s.ws !== ws) return; // forgotten, or replaced by a newer connection
+    s.ws = null;
+    if (e.code !== 4404 || s.ready) show(`closed: ${e.code} ${MEANINGS[e.code] || e.reason}`);
+    if (STOP.has(e.code)) {
+      setStatus("disconnected");
+      $("reconnect").hidden = false;
+      return;
+    }
+    retry(e.code === 4404 ? "waiting for the host" : "disconnected");
+  };
+}
+
+function control(m) {
+  if (m.type === "ready") {
+    s.ready = true;
+    s.attempt = 0;
+    setOnline(m.peer_online);
+  } else if (m.type === "peer") {
+    setOnline(m.online);
+  }
+}
+
+function setOnline(online) {
+  s.online = online;
+  setStatus(online ? "connected" : "waiting for the host");
+}
+
+// Backoff doubles from 1 s to 60 s; half of it is random (jitter).
+function retry(status) {
+  const d = Math.min(MAX_BACKOFF, MIN_BACKOFF * 2 ** s.attempt++);
+  setStatus(`${status}, retrying in ${Math.round(d / 1000)} s`);
+  s.timer = setTimeout(connect, d / 2 + Math.random() * d / 2);
+}
+
+async function sendMessage(e) {
+  e.preventDefault();
+  const text = $("text").value;
+  if (!text) return;
+  if (!s.ws || !s.online) return show("not sent: the host is offline");
+  if (Chat.tooLong(text)) return show("not sent: longer than 64 KiB");
+  s.sent = Chat.nextSeq(s.sent, BigInt(Date.now()) * 1000n);
+  s.ws.send(await Chat.sealRandom(s.keys.send, s.sent, text));
+  show(text, "me");
+  $("text").value = "";
+}
+
+function forget() {
+  localStorage.removeItem(STORE);
+  clearTimeout(s.timer);
+  const ws = s.ws;
+  s.ws = null;
+  if (ws) ws.close(1000, "forgotten");
+  s.keys = null;
+  setStatus("not paired");
+  show("Forgot the pairing. Open the host's pairing link to pair again.");
+}
+
+async function main() {
+  $("send").addEventListener("submit", sendMessage);
+  $("forget").addEventListener("click", forget);
+  $("reconnect").addEventListener("click", () => {
+    $("reconnect").hidden = true;
+    s.attempt = 0;
+    connect();
+  });
+  // Back from the background (a phone unlocked): don't wait for the backoff.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && s.timer) connect();
+  });
+
+  const pairing = readPairing();
+  if (!pairing) return show("Not paired. Start the host and open the pairing link it prints.");
+  s.keys = await Chat.clientKeys(pairing.key);
+  s.relay = pairing.relay;
+  show(`Paired. Relay: ${s.relay}`);
+  connect();
+}
+
+main();
+</script>
+</body>
+</html>

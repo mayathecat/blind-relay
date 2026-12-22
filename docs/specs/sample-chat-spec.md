@@ -64,13 +64,13 @@ RELAY_PASS=... go run . [-url wss://relay.example.com/v1/connect] [-page URL] [-
 - `-url` defaults to the local relay, `ws://127.0.0.1:8080/v1/connect`. `RELAY_PASS` is required and never printed.
 - Prints the pairing link, then status lines (`relay: connected, waiting for the browser`, `peer: online`, `peer: offline`), received messages (`< text`) and close codes with their meaning.
 - Each stdin line is sent as a message (if the browser is online; otherwise `not sent: the browser is offline`, since the relay drops frames to an absent peer). Ctrl-D quits.
-- Reconnects with exponential backoff, 1 s up to 60 s, with jitter. Stops on `4401` (invalid relay pass) and `4400` (a bug), which retrying can't fix.
+- Reconnects with exponential backoff, 1 s up to 60 s, with jitter. Stops on `4401` (invalid relay pass), `4400` (a bug) and `4409` (another host with the same key took over), which retrying can't fix.
 
 ## Client (`examples/chat/web/index.html`)
 
 - One page, plain HTML, CSS and JavaScript, no build step, no external resources.
 - Shows the status (`not paired`, `connecting`, `waiting for the host`, `connected`), the messages both ways, and close codes with their meaning.
-- Reconnects like the host. `4404` (host offline) is normal: it keeps retrying with backoff.
+- Reconnects like the host. `4404` (host offline) is normal: it keeps retrying with backoff, and at once when the page becomes visible again (a phone unlocked). It stops on `4400` and `4409` (another tab took over, which would otherwise take turns forever) and shows a Reconnect button.
 - Same crypto as the host, from `chat.js`.
 
 ## Repo changes

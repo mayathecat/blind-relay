@@ -1,0 +1,14 @@
+{
+  "comment": "Checked by host/crypto_test.go and web/chat.test.js. The channel ID is the one from the iPhone PWA spike. Sequence numbers are strings: JSON numbers lose precision in JavaScript.",
+  "pairing_key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "channel_id": "i52BZFYP-wbAnnEYLgpTJfBWSd46IZl2ZueO2F5ZFpA",
+  "host_to_client_key": "6512429b1913aaf5075fc99bfe2ce3906687ffb4c00ecb501a797f1763c02425",
+  "client_to_host_key": "b15eb78184626615d8ffcebd88bf7a7a04e85a9eb821f0ac1ff0688ca4395981",
+  "frame": {
+    "key": "host_to_client_key",
+    "nonce": "a0a1a2a3a4a5a6a7a8a9aaab",
+    "sequence": "1766400000000000",
+    "message": "héllo, relay",
+    "frame": "a0a1a2a3a4a5a6a7a8a9aaab2617e31527bac4b0f00cfd9f6a4d7f36132afa486ab88785d95060cea6a95f97142669a0b5"
+  }
+}
