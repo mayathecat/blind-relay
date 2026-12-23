@@ -166,7 +166,23 @@ Steps:
 
    The key is in the link after `#`, which the browser never sends to GitHub. In a fork, the workflow `.github/workflows/pages.yml` publishes your own copy at `https://<you>.github.io/<repo>/` once you set Settings → Pages → Source to "GitHub Actions".
 
-Then: inviting others, usage, alerts, upgrades and restores are in [running your relay](docs/running.md).
+9. **Run it:** inviting others, usage, alerts, upgrades and restores are in [running your relay](docs/running.md).
+
+10. **Tear it down,** when you no longer need it, so nothing keeps billing:
+    1. Revoke your pass (optional, as everything is deleted next):
+
+       ```sh
+       scripts/ssh.sh <profile> sudo relay admin revoke me
+       ```
+
+    2. Delete both stacks. If another relay in the same account still needs the budget (`RelayBudget` is one per account), use `Relay` instead of `--all`:
+
+       ```sh
+       (cd infra && npx cdk destroy --all --profile <profile>)
+       ```
+
+    3. Release the static IP: Lightsail console → Networking → `relay-ip` → Delete. The stack keeps it on purpose, and an unattached static IP is billed.
+    4. Delete any snapshots left in the Lightsail console (Snapshots).
 
 ## Repository
 
