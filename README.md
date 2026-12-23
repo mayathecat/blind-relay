@@ -40,7 +40,7 @@ The relay itself:
 - It never parses, logs or stores frames. Logs carry metadata only: role, close code, duration, bytes, and an 8-character hash of the channel ID. No passes, invite codes, full channel IDs or IP addresses.
 - **Invites instead of shared passwords.** The admin creates a short one-time invite code; the host app redeems it for a relay pass. Nobody, including the admin, ever sees a pass, and the relay stores only hashes. Revoking a name disconnects its hosts at once.
 - Rate limits per channel and per source IP, a frame size limit, and a cap on open channels, all configurable.
-- TLS from Caddy with Let's Encrypt (the only CA its CAA records allow), automatic security updates, and SSH opened only to the admin's IP while deploying.
+- TLS from Caddy with Let's Encrypt (with your own domain, the only CA its CAA records allow), automatic security updates, and SSH opened only to the admin's IP while deploying.
 
 ## Running it
 
@@ -81,17 +81,20 @@ Run these from the repo root. What you need:
 
 - **An AWS account,** and an AWS CLI profile for it with admin rights (`<profile>` below).
 - **The tools:** the AWS CLI, `jq`, Go, uv and Node. Run `make install` once.
-- **Cost:** about $5 a month for the Lightsail instance (`nano_3_0`, 1 TB transfer a month, in and out counted together), $0.50 a month for the Route 53 hosted zone, and the domain. An alert emails you if Lightsail costs more than $7 in a month.
+- **Cost:** about $5 a month for the Lightsail instance (`nano_3_0`, 1 TB transfer a month, in and out counted together), and, with your own domain, $0.50 a month for its Route 53 hosted zone and the domain itself. An alert emails you if Lightsail costs more than $7 in a month.
 - **Fixed names:** the stack creates a Lightsail instance `relay` and a static IP `relay-ip`. It fails if those names are taken in the region.
 
 Steps:
 
-1. **Get a domain with its DNS in Route 53.** Either register it in Route 53, which creates its hosted zone, or use a domain from another registrar: create a public hosted zone for it in Route 53, then set the four name servers it lists at your registrar. The relay will be `relay.<domain>`. The stack also replaces the domain's apex CAA records (and fails if there are some already), so prefer a domain you don't use for anything else.
+1. **A domain, optional.** Without one, the relay gets a free name with its IP in it, `relay.<IP with dashes>.sslip.io`, from the public DNS service [sslip.io](https://sslip.io). That means trusting sslip.io's DNS: whoever runs it could point the name at another server. The worst case is a stolen relay pass, never your messages, which are end-to-end encrypted. If sslip.io is down, devices can't find the relay.
+
+   For a name you control, use your own domain with its DNS in Route 53. Either register it in Route 53, which creates its hosted zone, or use a domain from another registrar: create a public hosted zone for it in Route 53, then set the four name servers it lists at your registrar. The relay will be `relay.<domain>`. The stack also replaces the domain's apex CAA records (and fails if there are some already), so prefer a domain you don't use for anything else.
 
 2. **Fill in the settings.** Copy `.env.example` to `.env`, which git ignores:
    - `ALERT_EMAIL`: where the alerts go.
-   - `RELAY_DOMAIN`: your domain, e.g. `example.com`.
-   - `RELAY_ZONE_ID`: its hosted zone ID, the part after `/hostedzone/` in `aws route53 list-hosted-zones-by-name --dns-name <domain> --profile <profile> --query 'HostedZones[0].Id' --output text`.
+   - `RELAY_DOMAIN` and `RELAY_ZONE_ID`: only with your own domain; leave both empty otherwise.
+     - `RELAY_DOMAIN`: the domain, e.g. `example.com`.
+     - `RELAY_ZONE_ID`: its hosted zone ID, the part after `/hostedzone/` in `aws route53 list-hosted-zones-by-name --dns-name <domain> --profile <profile> --query 'HostedZones[0].Id' --output text`.
    - `RELAY_REGION`: optional, the region closest to your users (default `us-east-1`).
 
    Load it in every shell you work from: every `cdk` command and script needs it.
@@ -114,9 +117,9 @@ Steps:
 
    AWS emails a verification link for the alerts: click it, or no alarm email arrives.
 
-5. **Wait for DNS:** `dig +short relay.$RELAY_DOMAIN` must print the static IP (the `StaticIpAddress` output of step 4). Otherwise Caddy can't get a certificate.
+5. **With your own domain, wait for DNS:** `dig +short relay.$RELAY_DOMAIN` must print the static IP (the `StaticIpAddress` output of step 4). Otherwise Caddy can't get a certificate.
 
-6. **Install the relay** on the instance. It builds the binary, sets up Caddy and the relay, and prints `Live: wss://relay.<domain>/v1/connect`:
+6. **Install the relay** on the instance. It builds the binary, sets up Caddy and the relay, and prints `Live: wss://<relay host>/v1/connect`:
 
    ```sh
    scripts/deploy.sh <profile>
@@ -124,19 +127,25 @@ Steps:
 
    The first time, it records the instance's SSH host key in `~/.config/relay/known_hosts` and prints its fingerprint. To check it, open the instance's browser SSH in the Lightsail console and run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`: the fingerprints must match.
 
+   Keep the relay's host name for the next steps; add it to `.env` too:
+
+   ```sh
+   export RELAY_HOST=relay.…   # the host from the Live: line
+   ```
+
 7. **Get a relay pass:** invite yourself, then redeem the one-time code in the terminal you'll start the host from. The pass stays in `$RELAY_PASS` and is never shown:
 
    ```sh
    scripts/ssh.sh <profile> sudo relay admin invite -name me -expires 1d
    read -r code   # paste the invite code, then Enter
-   RELAY_PASS=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}" https://relay.$RELAY_DOMAIN/v1/redeem | jq -r .pass)
+   RELAY_PASS=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}" https://$RELAY_HOST/v1/redeem | jq -r .pass)
    export RELAY_PASS
    ```
 
 8. **Chat through your relay,** and open the link it prints:
 
    ```sh
-   make chat ARGS="-url wss://relay.$RELAY_DOMAIN/v1/connect"
+   make chat ARGS="-url wss://$RELAY_HOST/v1/connect"
    ```
 
    A phone can't open the page from your disk: serve `examples/chat/web` over HTTPS and pass its address with `-page https://…/index.html`.

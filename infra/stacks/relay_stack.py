@@ -47,9 +47,12 @@ class RelayStack(Stack):
         *,
         env: Environment,
         alert_email: str,
-        domain: str,
-        zone_id: str,
+        domain: str | None = None,
+        zone_id: str | None = None,
     ) -> None:
+        """Without a domain, no DNS records: the relay is relay.<IP>.sslip.io."""
+        if (domain is None) != (zone_id is None):
+            raise ValueError("Set both RELAY_DOMAIN and RELAY_ZONE_ID, or neither.")
         super().__init__(scope, construct_id, env=env)
 
         instance = lightsail.CfnInstance(
@@ -84,37 +87,8 @@ class RelayStack(Stack):
 
         CfnOutput(self, "StaticIpAddress", value=static_ip.attr_ip_address)
 
-        # The domain's hosted zone, created by Route 53 at registration.
-        # Imported, never created: a new zone would get other name servers.
-        zone = route53.HostedZone.from_hosted_zone_attributes(
-            self, "Zone", hosted_zone_id=zone_id, zone_name=domain
-        )
-        route53.ARecord(
-            self,
-            "RelayRecord",
-            zone=zone,
-            record_name=f"relay.{domain}",  # also in scripts/instance.sh
-            target=route53.RecordTarget.from_ip_addresses(static_ip.attr_ip_address),
-            ttl=Duration.minutes(5),
-        )
-        # The apex's only CAA record set: other stacks add their values here.
-        # Caddy must use Let's Encrypt only (see deploy/Caddyfile).
-        route53.CaaRecord(
-            self,
-            "Caa",
-            zone=zone,
-            values=[
-                route53.CaaRecordValue(
-                    flag=0, tag=route53.CaaTag.ISSUE, value="letsencrypt.org"
-                ),  # Caddy, for the relay
-                route53.CaaRecordValue(
-                    flag=0, tag=route53.CaaTag.ISSUE, value="amazon.com"
-                ),  # ACM, for CloudFront
-                route53.CaaRecordValue(
-                    flag=0, tag=route53.CaaTag.ISSUEWILD, value="amazon.com"
-                ),  # wildcards from ACM only
-            ],
-        )
+        if domain is not None and zone_id is not None:
+            self.add_dns(domain, zone_id, static_ip.attr_ip_address)
 
         contact = lightsail.CfnContactMethod(
             self, "AlertContact", protocol="Email", contact_endpoint=alert_email
@@ -167,4 +141,37 @@ class RelayStack(Stack):
             20,
             6,
             "notBreaching",
+        )
+
+    def add_dns(self, domain: str, zone_id: str, ip: str) -> None:
+        # The domain's hosted zone, created by Route 53 at registration.
+        # Imported, never created: a new zone would get other name servers.
+        zone = route53.HostedZone.from_hosted_zone_attributes(
+            self, "Zone", hosted_zone_id=zone_id, zone_name=domain
+        )
+        route53.ARecord(
+            self,
+            "RelayRecord",
+            zone=zone,
+            record_name=f"relay.{domain}",  # also in scripts/instance.sh
+            target=route53.RecordTarget.from_ip_addresses(ip),
+            ttl=Duration.minutes(5),
+        )
+        # The apex's only CAA record set: other stacks add their values here.
+        # Caddy must use Let's Encrypt only (see deploy/Caddyfile).
+        route53.CaaRecord(
+            self,
+            "Caa",
+            zone=zone,
+            values=[
+                route53.CaaRecordValue(
+                    flag=0, tag=route53.CaaTag.ISSUE, value="letsencrypt.org"
+                ),  # Caddy, for the relay
+                route53.CaaRecordValue(
+                    flag=0, tag=route53.CaaTag.ISSUE, value="amazon.com"
+                ),  # ACM, for CloudFront
+                route53.CaaRecordValue(
+                    flag=0, tag=route53.CaaTag.ISSUEWILD, value="amazon.com"
+                ),  # wildcards from ACM only
+            ],
         )

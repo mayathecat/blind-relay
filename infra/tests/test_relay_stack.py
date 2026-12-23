@@ -104,6 +104,33 @@ def test_caa_allows_only_lets_encrypt_and_amazon(template: Template) -> None:
     ]
 
 
+def test_without_a_domain_there_are_no_dns_records(template: Template) -> None:
+    app = cdk.App()
+    stack = RelayStack(
+        app,
+        "Relay",
+        env=cdk.Environment(region=DEFAULT_REGION),
+        alert_email=EMAIL,
+    )
+    types = [
+        r["Type"] for r in Template.from_stack(stack).to_json()["Resources"].values()
+    ]
+    assert not [t for t in types if t.startswith("AWS::Route53::")]
+    assert len(types) == len(template.to_json()["Resources"]) - 2
+
+
+def test_domain_and_zone_id_go_together() -> None:
+    for kwargs in ({"domain": DOMAIN}, {"zone_id": ZONE_ID}):
+        with pytest.raises(ValueError, match="both"):
+            RelayStack(
+                cdk.App(),
+                "Relay",
+                env=cdk.Environment(region=DEFAULT_REGION),
+                alert_email=EMAIL,
+                **kwargs,
+            )
+
+
 def test_hosted_zone_is_imported_not_created(template: Template) -> None:
     template.resource_count_is("AWS::Route53::HostedZone", 0)
 

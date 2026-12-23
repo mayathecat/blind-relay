@@ -12,9 +12,9 @@ instance=relay
 static_ip=relay-ip
 lightsail() { aws --profile "$profile" --region "$region" lightsail "$@"; }
 
-: "${RELAY_DOMAIN:?Set RELAY_DOMAIN (see .env.example)}"
 ip=$(lightsail get-static-ip --static-ip-name "$static_ip" --query staticIp.ipAddress --output text)
-host=relay.$RELAY_DOMAIN # as in infra/stacks/relay_stack.py
+# As in infra/stacks/relay_stack.py: without a domain, an sslip.io name.
+if [[ -n ${RELAY_DOMAIN:-} ]]; then host=relay.$RELAY_DOMAIN; else host=relay.${ip//./-}.sslip.io; fi
 
 connect_instance() {
 	admin_ip=$(curl -fsS https://checkip.amazonaws.com)

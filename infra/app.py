@@ -23,8 +23,9 @@ relay_stack.RelayStack(
     "Relay",
     env=cdk.Environment(region=region),
     alert_email=alert_email,
-    domain=env("RELAY_DOMAIN"),
-    zone_id=env("RELAY_ZONE_ID"),
+    # Optional, together: without them the relay is on an sslip.io name.
+    domain=os.environ.get("RELAY_DOMAIN") or None,
+    zone_id=os.environ.get("RELAY_ZONE_ID") or None,
 )
 budget_stack.BudgetStack(
     app,

@@ -157,7 +157,7 @@ Prices and bundles as listed on https://aws.amazon.com/lightsail/pricing/ on 202
   - No user data: the deploy script sets up the instance.
   - A daily automatic snapshot at 02:00 UTC: the backup of `state.json`.
   - Email alerts (Lightsail alarms and a monthly budget) for cost, heavy traffic, outages and CPU throttling. See `docs/specs/relay-alerts-spec.md`.
-- **DNS:** the relay is `relay.<domain>`, for a domain registered in Route 53 (`RELAY_DOMAIN`, see `.env.example`). The stack imports the hosted zone created at registration (`RELAY_ZONE_ID`; never creates one) and adds an `A` record to the static IP and the apex CAA records (`issue letsencrypt.org`, `issue amazon.com`, `issuewild amazon.com`). Caddy uses Let's Encrypt only.
+- **DNS:** the relay is `relay.<domain>` for a domain with its DNS in Route 53 (`RELAY_DOMAIN`, see `.env.example`), or `relay.<static IP with dashes>.sslip.io` without one (`optional-domain-spec.md`). With a domain, the stack imports its hosted zone (`RELAY_ZONE_ID`; never creates one) and adds an `A` record to the static IP and the apex CAA records (`issue letsencrypt.org`, `issue amazon.com`, `issuewild amazon.com`). Caddy uses Let's Encrypt only.
 - **CDK creates the infrastructure only.**
 
 ### Deploying

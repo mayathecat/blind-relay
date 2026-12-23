@@ -20,7 +20,7 @@ Project:
 ## Layout
 
 - `relay/`: Go module for the relay: the `relay` package at its root (tests next to the code, in `*_test.go`), the binary in `cmd/relay` (`relay serve`, `relay admin`, `relay help`).
-- `infra/`: CDK app, two stacks: `Relay` (in `RELAY_REGION`: Lightsail instance, static IP, DNS records in the imported zone of `RELAY_DOMAIN`, email alarms) and `RelayBudget` (the monthly budget, in `us-east-1`: CloudFormation lacks budgets in some regions).
+- `infra/`: CDK app, two stacks: `Relay` (in `RELAY_REGION`: Lightsail instance, static IP, DNS records in the imported zone of `RELAY_DOMAIN` if set, email alarms) and `RelayBudget` (the monthly budget, in `us-east-1`: CloudFormation lacks budgets in some regions).
 - `deploy/`: what goes on the instance: `setup.sh`, the Caddyfile, the systemd unit, the logrotate config, `measure.sh` (load test).
 - `scripts/`: `deploy.sh`, `ssh.sh` (run a command on the instance), and `instance.sh`, the SSH access they share.
 - `relay/cmd/loadtest`: the load generator.
@@ -35,7 +35,7 @@ Root:
 - One part only: `make check-relay`, `make check-chat`, `make check-infra`.
 - Run the relay locally on `ws://127.0.0.1:8080/v1/connect` (`relay/config.dev.json`; the dev relay pass is `dev-pass`; state in `relay/dev/`): `make run`. Admin commands against it: `cd relay && go run ./cmd/relay admin -config config.dev.json help`.
 - Build the Linux binary for the instance (`relay/bin/relay`): `make build`.
-- Deploy (humans only): `scripts/deploy.sh <aws-profile>`. Needs the AWS CLI and `jq`. Every `cdk` command needs `ALERT_EMAIL`, `RELAY_DOMAIN` and `RELAY_ZONE_ID`, and optionally `RELAY_REGION` (default `us-east-1`; `.env.example`); the scripts use `RELAY_DOMAIN` and `RELAY_REGION`. `make check` sets placeholders.
+- Deploy (humans only): `scripts/deploy.sh <aws-profile>`. Needs the AWS CLI and `jq`. Every `cdk` command needs `ALERT_EMAIL`; `RELAY_DOMAIN` and `RELAY_ZONE_ID` are optional together (without them the relay is `relay.<IP>.sslip.io`, no DNS records), and `RELAY_REGION` defaults to `us-east-1` (`.env.example`). The scripts use `RELAY_DOMAIN` and `RELAY_REGION`. `make check` sets placeholders.
 - Manage relay passes (humans only): `scripts/ssh.sh <aws-profile> sudo relay admin help` (invite, list, revoke, stats).
 - Check that Caddy hides forged `X-Forwarded-For` headers (needs Docker; run after changing the Caddyfile): `deploy/check-caddy-xff.sh`.
 - Run a command on the instance (humans only): `scripts/ssh.sh <aws-profile> <command>`.
@@ -52,7 +52,7 @@ Infra (run from `infra/`):
 - Lint and format: `uv run ruff check .` and `uv run ruff format .`
 - Types: `uv run mypy`
 - Tests: `uv run pytest`
-- Synthesize: `ALERT_EMAIL=admin@example.com RELAY_DOMAIN=example.com RELAY_ZONE_ID=Z0000000000EXAMPLE npx cdk synth` (never `cdk deploy` or `cdk destroy`)
+- Synthesize: `ALERT_EMAIL=admin@example.com RELAY_DOMAIN=example.com RELAY_ZONE_ID=Z0000000000EXAMPLE npx cdk synth`, and without the domain (never `cdk deploy` or `cdk destroy`)
 
 Update these commands when the Makefile changes.
 
@@ -97,7 +97,7 @@ Never:
 - Port 22 is open only to the admin's IP. Never open it to `0.0.0.0/0`.
 - CDK creates the infrastructure only. The binary is deployed by `scripts/deploy.sh`, which must be safe to run twice.
 - The instance has no user data: `deploy/setup.sh` sets it up on every deploy, so it must stay idempotent. Test it in an `ubuntu:24.04` container (stub `systemctl`) before asking for a deploy.
-- The domain's hosted zone is imported by ID (`RELAY_ZONE_ID`), never created: a new zone gets other name servers and nothing resolves.
+- With a domain, its hosted zone is imported by ID (`RELAY_ZONE_ID`), never created: a new zone gets other name servers and nothing resolves.
 - The apex CAA record set lives in the `Relay` stack. Other stacks add their CAA values to it instead of creating their own (a name has only one CAA record set). Caddy uses Let's Encrypt only, which the CAA records allow; don't loosen them without asking.
 - Lightsail resources have fixed names (`relay`, `relay-ip`; also in `scripts/deploy.sh`). A change that makes CloudFormation replace the instance fails until the name changes too.
 - Relay passes and invites live only in `/var/lib/relay/state.json` on the instance (backed up by the daily snapshot). A change is written to disk (atomically) before it takes effect; a redemption never returns a pass that isn't saved.
