@@ -106,13 +106,13 @@ Steps:
 3. **Bootstrap CDK,** once per account, in the relay's region and in `us-east-1`, where the budget lives:
 
    ```sh
-   cd infra && npx cdk bootstrap --profile <profile> aws://<account ID>/${RELAY_REGION:-us-east-1} aws://<account ID>/us-east-1
+   (cd infra && npx cdk bootstrap --profile <profile> aws://<account ID>/${RELAY_REGION:-us-east-1} aws://<account ID>/us-east-1)
    ```
 
 4. **Create the infrastructure:** the Lightsail instance, static IP, DNS records and alarms (stack `Relay`), and the budget (`RelayBudget`):
 
    ```sh
-   cd infra && npx cdk deploy --all --profile <profile>
+   (cd infra && npx cdk deploy --all --profile <profile>)
    ```
 
    AWS emails a verification link for the alerts: click it, or no alarm email arrives.
@@ -133,11 +133,21 @@ Steps:
    export RELAY_HOST=$(scripts/host.sh <profile>)
    ```
 
-7. **Get a relay pass:** invite yourself, then redeem the one-time code in the terminal you'll start the host from. The pass stays in `$RELAY_PASS` and is never shown:
+7. **Get a relay pass.** Run these one block at a time, in the terminal you'll start the host from. First invite yourself; the relay prints a one-time code:
 
    ```sh
    scripts/ssh.sh <profile> sudo relay admin invite -name me -expires 1d
-   read -r code   # paste the invite code, then Enter
+   ```
+
+   Run this, then paste the code and press Enter:
+
+   ```sh
+   read -r code
+   ```
+
+   Redeem it. The pass stays in `$RELAY_PASS` and is never shown:
+
+   ```sh
    RELAY_PASS=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}" https://$RELAY_HOST/v1/redeem | jq -r .pass)
    export RELAY_PASS
    ```

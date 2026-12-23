@@ -9,10 +9,10 @@ terminal (host)  ──wss──▶  relay  ◀──wss──  browser (client)
 
 ## Try it
 
-With a relay running locally (`make run` at the repo root; its dev relay pass is `dev-pass`):
+From the repo root, with a relay running locally (`make run`; its dev relay pass is `dev-pass`):
 
 ```sh
-RELAY_PASS=dev-pass make chat     # from the repo root
+RELAY_PASS=dev-pass make chat
 ```
 
 The host prints a pairing link. Open it in a browser and type on either side. Against another relay: `make chat ARGS="-url wss://relay.example.com/v1/connect"`. For a phone, serve `web/` over HTTPS and pass its address with `-page`.
