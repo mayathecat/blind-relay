@@ -17,6 +17,7 @@ check-chat:
 	node --test examples/chat/web/chat.test.js
 
 check-infra:
+	@test -d infra/node_modules || { echo 'Run make install first (it installs the CDK CLI in infra/).' >&2; exit 1; }
 	cd infra && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
 	cd infra && ALERT_EMAIL=admin@example.com RELAY_DOMAIN=example.com RELAY_ZONE_ID=Z0000000000EXAMPLE npx cdk synth -q
 	cd infra && ALERT_EMAIL=admin@example.com npx cdk synth -q # without a domain

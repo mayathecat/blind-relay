@@ -73,7 +73,7 @@ Things to try:
 - Open the link in a second tab: the first tab is closed with `4409 replaced`, and the host sees the browser go offline, then online.
 - Start the host with a wrong pass (`RELAY_PASS=nope make chat`): it stops with `4401`.
 
-`make check` runs every test, linter and type check (it also needs Node and uv).
+`make check` runs every test, linter and type check. It also needs Node and uv; run `make install` once first.
 
 ## Deploy your own
 
