@@ -3,6 +3,8 @@
 // ciphertext. See ../README.md.
 //
 //	RELAY_PASS=... go run . [-url wss://relay.example.com/v1/connect] [-page URL] [-new-key]
+//
+// With an https:// page, it also prints the pairing link as a QR code.
 package main
 
 import (
@@ -20,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -57,8 +60,16 @@ func start(relayURL, page, pass string, newKey bool) error {
 	if err != nil {
 		return err
 	}
+	link := pairingLink(page, key, relayURL)
 	fmt.Println("Open this link in the browser to pair. It carries the key: keep it to yourself.")
-	fmt.Println("  " + pairingLink(page, key, relayURL))
+	fmt.Println("  " + link)
+	if strings.HasPrefix(page, "https://") { // a phone can open it: show it as a QR code too
+		code, err := qrText(link)
+		if err != nil {
+			return err
+		}
+		fmt.Print("Or scan it with the phone's camera:\n\n" + code + "\n")
+	}
 	fmt.Println("Type a line and press Enter to send it; Ctrl-D quits.")
 	cfg := config{relayURL: relayURL, pass: pass, key: key, minBackoff: time.Second, maxBackoff: time.Minute}
 	return run(context.Background(), cfg, readLines(os.Stdin), os.Stdout)
