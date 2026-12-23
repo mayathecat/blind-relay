@@ -7,13 +7,20 @@ from aws_cdk.assertions import Template
 from stacks.relay_stack import REGION, TRANSFER_BYTES, RelayStack
 
 EMAIL = "admin@example.com"
+DOMAIN = "example.com"
+ZONE_ID = "Z0000000000EXAMPLE"
 
 
 @pytest.fixture(scope="module")
 def template() -> Template:
     app = cdk.App()
     stack = RelayStack(
-        app, "Relay", env=cdk.Environment(region=REGION), alert_email=EMAIL
+        app,
+        "Relay",
+        env=cdk.Environment(region=REGION),
+        alert_email=EMAIL,
+        domain=DOMAIN,
+        zone_id=ZONE_ID,
     )
     return Template.from_stack(stack)
 
@@ -81,7 +88,7 @@ def records(template: Template) -> dict[str, dict[str, Any]]:
 def test_relay_record_points_to_the_static_ip(template: Template) -> None:
     a = records(template)["A"]
     assert a["Name"] == "relay.example.com."
-    assert a["HostedZoneId"] == "Z0000000000EXAMPLE"
+    assert a["HostedZoneId"] == ZONE_ID
     assert a["ResourceRecords"] == [{"Fn::GetAtt": ["StaticIp", "IpAddress"]}]
     assert a["TTL"] == "300"
 
@@ -89,7 +96,7 @@ def test_relay_record_points_to_the_static_ip(template: Template) -> None:
 def test_caa_allows_only_lets_encrypt_and_amazon(template: Template) -> None:
     caa = records(template)["CAA"]
     assert caa["Name"] == "example.com."
-    assert caa["HostedZoneId"] == "Z0000000000EXAMPLE"
+    assert caa["HostedZoneId"] == ZONE_ID
     assert sorted(caa["ResourceRecords"]) == [
         '0 issue "amazon.com"',
         '0 issue "letsencrypt.org"',

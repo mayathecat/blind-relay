@@ -18,7 +18,7 @@ To try invites locally: `cd relay && go run ./cmd/relay admin -config config.dev
    ```sh
    scripts/ssh.sh <profile> sudo relay admin invite -name test-chat -expires 1d
    read -r code   # type or paste the invite code, then Enter
-   RELAY_PASS=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}" https://relay.example.com/v1/redeem | jq -r .pass)
+   RELAY_PASS=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}" https://relay.$RELAY_DOMAIN/v1/redeem | jq -r .pass)
    export RELAY_PASS
    ```
 
@@ -27,7 +27,7 @@ To try invites locally: `cd relay && go run ./cmd/relay admin -config config.dev
 2. Start the host against the live relay, and open the link it prints:
 
    ```sh
-   make chat ARGS="-url wss://relay.example.com/v1/connect"
+   make chat ARGS="-url wss://relay.$RELAY_DOMAIN/v1/connect"
    ```
 
    On a phone, the page has to be served over HTTPS: pass its address with `-page https://…/index.html`.

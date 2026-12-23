@@ -4,10 +4,10 @@ Run these yourself, from the repo root. Needs the AWS CLI, `jq`, Go, uv and Node
 
 ## To go live
 
-1. Once per account, bootstrap CDK in both regions the stacks use: `eu-south-2` (`Relay`) and `us-east-1` (`RelayBudget`). Set `ALERT_EMAIL` first (the address that gets the alerts; never commit it, see `.env.example`): every `cdk` command needs it.
+1. Once per account, bootstrap CDK in both regions the stacks use: `eu-south-2` (`Relay`) and `us-east-1` (`RelayBudget`). First export the settings in `.env.example` (never commit their values): every `cdk` command needs them, and the scripts need `RELAY_DOMAIN`.
 
    ```sh
-   export ALERT_EMAIL=<your address>
+   export ALERT_EMAIL=<your address> RELAY_DOMAIN=<your domain> RELAY_ZONE_ID=<its hosted zone ID>
    cd infra && npx cdk bootstrap --profile <profile> aws://<account>/eu-south-2 aws://<account>/us-east-1
    ```
 
@@ -20,7 +20,7 @@ Run these yourself, from the repo root. Needs the AWS CLI, `jq`, Go, uv and Node
 
    The first time, AWS emails a verification link for the Lightsail alerts: click it, or no alarm email arrives. Then send yourself a test from the Lightsail console (instance `relay` → Metrics → an alarm → test notification). The budget emails you directly, without verification.
 
-   Before step 3, check that `dig +short relay.example.com` prints the static IP. Otherwise Caddy can't get a certificate.
+   Before step 3, check that `dig +short relay.$RELAY_DOMAIN` prints the static IP. Otherwise Caddy can't get a certificate.
 
 3. Deploy the relay. It prints the relay's `wss://` URL when it's live. The first time, it records the instance's host key in `~/.config/relay/known_hosts` and prints its fingerprint. To check it, open the instance's browser SSH in the Lightsail console and run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`; the fingerprints must match:
 

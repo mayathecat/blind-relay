@@ -5,10 +5,16 @@ import aws_cdk as cdk
 
 from stacks import budget_stack, relay_stack
 
-# The admin's address for alerts: private, so never in the repo.
-alert_email = os.environ.get("ALERT_EMAIL", "")
-if not alert_email:
-    sys.exit("Set ALERT_EMAIL to the address that gets the relay's alerts.")
+
+def env(name: str) -> str:
+    """A required setting from the environment (.env.example): never in the repo."""
+    value = os.environ.get(name, "")
+    if not value:
+        sys.exit(f"Set {name} (see .env.example).")
+    return value
+
+
+alert_email = env("ALERT_EMAIL")
 
 app = cdk.App()
 relay_stack.RelayStack(
@@ -16,6 +22,8 @@ relay_stack.RelayStack(
     "Relay",
     env=cdk.Environment(region=relay_stack.REGION),
     alert_email=alert_email,
+    domain=env("RELAY_DOMAIN"),
+    zone_id=env("RELAY_ZONE_ID"),
 )
 budget_stack.BudgetStack(
     app,

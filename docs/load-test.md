@@ -17,7 +17,7 @@ The load comes from one machine, so it would hit the per-IP limits (20 connectio
    ```sh
    scripts/ssh.sh <profile> sudo relay admin invite -name loadtest -expires 1d
    read -r code   # type or paste the invite code, then Enter
-   RELAY_PASS=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}" https://relay.example.com/v1/redeem | jq -r .pass)
+   RELAY_PASS=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}" https://relay.$RELAY_DOMAIN/v1/redeem | jq -r .pass)
    export RELAY_PASS
    ```
 
@@ -30,13 +30,13 @@ The load comes from one machine, so it would hit the per-IP limits (20 connectio
    Then, in the first terminal (same shell as step 2, so `$RELAY_PASS` is set):
 
    ```sh
-   make loadtest ARGS="-url wss://relay.example.com/v1/connect"
+   make loadtest ARGS="-url wss://relay.$RELAY_DOMAIN/v1/connect"
    ```
 
 4. Heavy run: 10 frames/s each way, 1 KiB. It needs about 80 Mbit/s of upload from this machine; with less, it measures your connection, not the relay. Measuring again in the second terminal, then:
 
    ```sh
-   make loadtest ARGS="-url wss://relay.example.com/v1/connect -rate 10 -size 1024"
+   make loadtest ARGS="-url wss://relay.$RELAY_DOMAIN/v1/connect -rate 10 -size 1024"
    ```
 
 5. Deploy the normal config again and revoke the load-test pass:
