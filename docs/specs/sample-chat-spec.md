@@ -22,13 +22,15 @@ examples/chat/
     vectors.json   test vectors both sides check
 ```
 
-- The host is a separate Go module so it can be copied out without the relay's code. Its only dependency is `github.com/coder/websocket` (already approved); crypto is Go's standard library (`crypto/hkdf`, `crypto/aes`, `crypto/cipher`).
+- The host is a separate Go module so it can be copied out without the relay's code. Its dependencies are `github.com/coder/websocket` (already approved) and `rsc.io/qr` (QR codes; no dependencies of its own; `mdp/qrterminal` was considered, but pulls in four more modules); crypto is Go's standard library (`crypto/hkdf`, `crypto/aes`, `crypto/cipher`).
 - `chat.js` is a classic script (not a module), so `index.html` works opened straight from disk (`file://`) and from any static host; it also exports for Node, so `node --test` runs its tests without dependencies (Node is already needed for the CDK CLI).
 
 ## Pairing
 
 - The host makes a **pairing key** (32 random bytes) on first run and keeps it in `~/.config/relay-chat/key` (mode `600`). `-new-key` makes a new one, which unpairs the old browser.
-- It prints a **pairing link**: `<page>#k=<key, base64url>&r=<relay URL>`. The fragment never reaches a server. `<page>` is `-page` (default: the local `web/index.html` as a `file://` URL; for a phone, wherever the page is hosted over HTTPS).
+- It prints a **pairing link**: `<page>#k=<key, base64url>&r=<relay URL>`. The fragment never reaches a server. `<page>` is `-page` (default: the local `web/index.html` as a `file://` URL; for a phone, the copy on GitHub Pages).
+- With an `https://` page, the host also prints the link as a QR code (black on white, half blocks, 4-module quiet zone), so a phone's camera opens it. A `file://` link gets no QR code: a phone can't open it.
+- **Hosting:** `.github/workflows/pages.yml` publishes `web/` to GitHub Pages on every push to `main` that changes it.
 - The page reads the fragment, stores key and relay URL in `localStorage`, and removes the fragment from the address bar (`history.replaceState`). A "Forget" button deletes them.
 
 ## Crypto
@@ -82,7 +84,6 @@ RELAY_PASS=... go run . [-url wss://relay.example.com/v1/connect] [-page URL] [-
 
 ## Not in scope
 
-- A QR code in the terminal (needs a dependency) and hosting the page (e.g. GitHub Pages once the repo is public): later.
 - Redeeming an invite in the host: it takes a relay pass from `RELAY_PASS`, as the test peers did; `docs/trying-the-relay.md` shows how to get one.
 - More than text: files, history, several browsers per host.
 

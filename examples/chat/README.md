@@ -15,7 +15,7 @@ From the repo root, with a relay running locally (`make run`; its dev relay pass
 RELAY_PASS=dev-pass make chat
 ```
 
-The host prints a pairing link. Open it in a browser and type on either side. Against another relay: `make chat ARGS="-url wss://relay.example.com/v1/connect"`. For a phone, serve `web/` over HTTPS and pass its address with `-page`.
+The host prints a pairing link. Open it in a browser and type on either side. Against another relay: `make chat ARGS="-url wss://relay.example.com/v1/connect"`. For a phone, add `-page https://mayathecat.github.io/blind-relay/`, where GitHub Pages serves `web/` (`.github/workflows/pages.yml`): the host then also prints the link as a QR code for the phone's camera.
 
 ## How it works
 
@@ -31,6 +31,7 @@ The relay drops frames to an absent peer, so each side sends only while the othe
 
 - `host/crypto.go` and `web/chat.js`: the same pairing, channel and frame code in Go and JavaScript. `testdata/vectors.json` makes sure they agree: `host/crypto_test.go` and `web/chat.test.js` (`node --test`) both check it.
 - `host/main.go`: the terminal host. `host/main_test.go` runs it against a fake relay.
+- `host/qr.go`: draws the pairing link as a QR code in the terminal, with `rsc.io/qr`.
 - `web/index.html`: the page. No build step and no external resources; it works opened from disk.
 
 ## Limits
@@ -39,4 +40,4 @@ Kept out to keep the sample short; a real app would add them:
 
 - **Session keys.** A peer that restarts forgets the last sequence number it saw, so the relay could replay one old frame to it. A real app agrees on fresh keys at every connection (for example with an X25519 exchange authenticated by the pairing key).
 - **Several clients, history, files.** One browser per host, text only, nothing stored.
-- **A QR code** for pairing a phone, and a **Content Security Policy** for the hosted page.
+- A **Content Security Policy** for the hosted page.

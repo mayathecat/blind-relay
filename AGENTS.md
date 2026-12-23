@@ -24,7 +24,7 @@ Project:
 - `deploy/`: what goes on the instance: `setup.sh`, the Caddyfile, the systemd unit, the logrotate config, `measure.sh` (load test).
 - `scripts/`: `deploy.sh`, `ssh.sh` (run a command on the instance), `host.sh` (print the relay's host name), and `instance.sh`, the instance details and SSH access they share.
 - `relay/cmd/loadtest`: the load generator.
-- `examples/chat/`: the sample app, an end-to-end encrypted chat: a Go host (`host/`, its own module) and a browser client (`web/`). Both check `testdata/vectors.json`. Spec: `docs/specs/sample-chat-spec.md`.
+- `examples/chat/`: the sample app, an end-to-end encrypted chat: a Go host (`host/`, its own module) and a browser client (`web/`, published to GitHub Pages by `.github/workflows/pages.yml`). Both check `testdata/vectors.json`. Spec: `docs/specs/sample-chat-spec.md`.
 - `docs/`: spec, ADRs, definition of done.
 
 ## Commands
@@ -70,7 +70,7 @@ Update these commands when the Makefile changes.
 ## Boundaries
 
 Ask first:
-- Adding a dependency (state the package, why, and the alternative you considered). Approved already: `github.com/coder/websocket` (relay), `aws-cdk-lib` (infra).
+- Adding a dependency (state the package, why, and the alternative you considered). Approved already: `github.com/coder/websocket` (relay and chat host), `rsc.io/qr` (chat host), `aws-cdk-lib` (infra).
 - Changing the protocol: endpoint, handshake, control messages, close codes or their meaning. Peers depend on it; a breaking change needs a new version (`v: 2`).
 - Changing default limits, or what gets logged.
 - Adding any persistence, storage or new HTTP endpoint (the relay has only `/v1/connect`, `/v1/redeem` and `/healthz`, and stores only `state.json`).

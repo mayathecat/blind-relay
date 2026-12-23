@@ -158,7 +158,13 @@ Steps:
    make chat ARGS="-url wss://$RELAY_HOST/v1/connect"
    ```
 
-   A phone can't open the page from your disk: serve `examples/chat/web` over HTTPS and pass its address with `-page https://…/index.html`.
+   **On a phone:** it can't open the page from your disk, so use the copy GitHub Pages serves, and scan the QR code the host then prints with the phone's camera:
+
+   ```sh
+   make chat ARGS="-url wss://$RELAY_HOST/v1/connect -page https://mayathecat.github.io/blind-relay/"
+   ```
+
+   The key is in the link after `#`, which the browser never sends to GitHub. In a fork, the workflow `.github/workflows/pages.yml` publishes your own copy at `https://<you>.github.io/<repo>/` once you set Settings → Pages → Source to "GitHub Actions".
 
 Then: inviting others, usage, alerts, upgrades and restores are in [running your relay](docs/running.md).
 
