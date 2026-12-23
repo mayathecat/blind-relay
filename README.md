@@ -47,6 +47,10 @@ RELAY_PASS=dev-pass make chat    # prints a pairing link: open it in a browser
 
 The [sample chat](examples/chat) is a starting point for building on the relay: a Go host in the terminal and a browser client, end-to-end encrypted with AES-GCM, in a few hundred lines. `make check` runs every test, linter and type check.
 
+## Deploy your own
+
+Needs an AWS account, a domain whose DNS is in Route 53, and about $5 a month. The CDK app creates the Lightsail instance, its DNS record, the alarms and a budget; one script then installs the relay and Caddy on the instance. Invite yourself and point the sample chat at `wss://relay.<your domain>/v1/connect`. Steps: [deploying](docs/deploying.md), then [trying the relay](docs/trying-the-relay.md#live-relay).
+
 ## Repository
 
 | Path | What |

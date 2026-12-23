@@ -1,5 +1,5 @@
 {
-  "comment": "Checked by host/crypto_test.go and web/chat.test.js. The channel ID is the one from the iPhone PWA spike. Sequence numbers are strings: JSON numbers lose precision in JavaScript.",
+  "comment": "Checked by host/crypto_test.go and web/chat.test.js. Sequence numbers are strings: JSON numbers lose precision in JavaScript.",
   "pairing_key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "channel_id": "i52BZFYP-wbAnnEYLgpTJfBWSd46IZl2ZueO2F5ZFpA",
   "host_to_client_key": "6512429b1913aaf5075fc99bfe2ce3906687ffb4c00ecb501a797f1763c02425",

@@ -50,12 +50,12 @@ The load comes from one machine, so it would hit the per-IP limits (20 connectio
 
 ## What the outputs mean
 
-- Load generator: channels connected and refused (with close codes), peers closed during the run, frames sent, received and lost, and latency from sending to receiving (this machine → Spain → this machine).
+- Load generator: channels connected and refused (with close codes), peers closed during the run, frames sent, received and lost, and latency from sending to receiving (this machine → relay → this machine).
 - Measuring, every 10 s: the relay's resident memory and CPU (% of one of the 2 vCPUs), the instance's available memory, peers connected through Caddy, and the 1-minute load average.
 
 ## Results
 
-2026-12-17, nano_3_0 (2 vCPUs, burstable, 512 MB), from a Mac in Europe. 1000 peers (500 channels) both runs; none refused or closed.
+2026-12-17, nano_3_0 (2 vCPUs, burstable, 512 MB), from a Mac in a country near the relay's region. 1000 peers (500 channels) both runs; none refused or closed.
 
 | | Light: 1 frame/s, 64 B | Heavy: 10 frames/s, 1 KiB |
 |---|---|---|
