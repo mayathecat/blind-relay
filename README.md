@@ -127,10 +127,10 @@ Steps:
 
    The first time, it records the instance's SSH host key in `~/.config/relay/known_hosts` and prints its fingerprint. To check it, open the instance's browser SSH in the Lightsail console and run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`: the fingerprints must match.
 
-   Keep the relay's host name for the next steps; add it to `.env` too:
+   The next steps need the relay's host name. Set it once in each shell you use them from:
 
    ```sh
-   export RELAY_HOST=relay.…   # the host from the Live: line
+   export RELAY_HOST=$(scripts/host.sh <profile>)
    ```
 
 7. **Get a relay pass:** invite yourself, then redeem the one-time code in the terminal you'll start the host from. The pass stays in `$RELAY_PASS` and is never shown:

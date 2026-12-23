@@ -22,7 +22,7 @@ Project:
 - `relay/`: Go module for the relay: the `relay` package at its root (tests next to the code, in `*_test.go`), the binary in `cmd/relay` (`relay serve`, `relay admin`, `relay help`).
 - `infra/`: CDK app, two stacks: `Relay` (in `RELAY_REGION`: Lightsail instance, static IP, DNS records in the imported zone of `RELAY_DOMAIN` if set, email alarms) and `RelayBudget` (the monthly budget, in `us-east-1`: CloudFormation lacks budgets in some regions).
 - `deploy/`: what goes on the instance: `setup.sh`, the Caddyfile, the systemd unit, the logrotate config, `measure.sh` (load test).
-- `scripts/`: `deploy.sh`, `ssh.sh` (run a command on the instance), and `instance.sh`, the SSH access they share.
+- `scripts/`: `deploy.sh`, `ssh.sh` (run a command on the instance), `host.sh` (print the relay's host name), and `instance.sh`, the instance details and SSH access they share.
 - `relay/cmd/loadtest`: the load generator.
 - `examples/chat/`: the sample app, an end-to-end encrypted chat: a Go host (`host/`, its own module) and a browser client (`web/`). Both check `testdata/vectors.json`. Spec: `docs/specs/sample-chat-spec.md`.
 - `docs/`: spec, ADRs, definition of done.
@@ -39,6 +39,7 @@ Root:
 - Manage relay passes (humans only): `scripts/ssh.sh <aws-profile> sudo relay admin help` (invite, list, revoke, stats).
 - Check that Caddy hides forged `X-Forwarded-For` headers (needs Docker; run after changing the Caddyfile): `deploy/check-caddy-xff.sh`.
 - Run a command on the instance (humans only): `scripts/ssh.sh <aws-profile> <command>`.
+- The relay's host name, for the docs' commands: `export RELAY_HOST=$(scripts/host.sh <aws-profile>)`.
 - Sample chat: `RELAY_PASS=... make chat` (host, local relay by default; `ARGS="-url ..."` for another), then open the pairing link it prints: `README.md`, "Try it locally".
 - Load test (humans only, against the live relay): `docs/load-test.md`. Against a local relay: `RELAY_PASS=... make loadtest ARGS="-url ws://..."`.
 

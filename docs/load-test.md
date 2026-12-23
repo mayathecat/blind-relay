@@ -15,6 +15,7 @@ The load comes from one machine, so it would hit the per-IP limits (20 connectio
 2. Get a load-test pass: invite `loadtest`, then redeem the code in the shell you'll run the load from:
 
    ```sh
+   export RELAY_HOST=$(scripts/host.sh <profile>)
    scripts/ssh.sh <profile> sudo relay admin invite -name loadtest -expires 1d
    read -r code   # type or paste the invite code, then Enter
    RELAY_PASS=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}" https://$RELAY_HOST/v1/redeem | jq -r .pass)

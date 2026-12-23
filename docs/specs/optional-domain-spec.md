@@ -37,7 +37,7 @@ Let someone deploy their own relay without buying a domain. Without one, the rel
   - Step 1 (domain) becomes optional: use your own domain for a stable name you control, or skip it and get an sslip.io name, with the trade-offs above.
   - The cost line drops the hosted zone and the domain when there's none.
   - Step 5 (wait for DNS) applies only with a domain.
-  - After step 6, set `RELAY_HOST` to the host it printed (`export RELAY_HOST=relay.…`). Steps 7 and 8 use `$RELAY_HOST` instead of `relay.$RELAY_DOMAIN`, so they work either way.
+  - After step 6, set `RELAY_HOST` from a new `scripts/host.sh <profile>`, which prints the host as `instance.sh` computes it (`export RELAY_HOST=$(scripts/host.sh <profile>)`). It's not a setting in `.env`: it's derived, never copied by hand. Steps 7 and 8 use `$RELAY_HOST` instead of `relay.$RELAY_DOMAIN`, so they work either way.
   - "Privacy and security": the CAA sentence says "with a domain".
 - `docs/running.md` and `docs/load-test.md`: `$RELAY_HOST` instead of `relay.$RELAY_DOMAIN`.
 - `docs/specs/relay-service-spec.md` (DNS) and `AGENTS.md`: the domain is optional, with the sslip.io fallback.
