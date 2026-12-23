@@ -4,7 +4,7 @@ import aws_cdk as cdk
 import pytest
 from aws_cdk.assertions import Template
 
-from stacks.relay_stack import REGION, TRANSFER_BYTES, RelayStack
+from stacks.relay_stack import DEFAULT_REGION, TRANSFER_BYTES, RelayStack
 
 EMAIL = "admin@example.com"
 DOMAIN = "example.com"
@@ -17,7 +17,7 @@ def template() -> Template:
     stack = RelayStack(
         app,
         "Relay",
-        env=cdk.Environment(region=REGION),
+        env=cdk.Environment(region=DEFAULT_REGION),
         alert_email=EMAIL,
         domain=DOMAIN,
         zone_id=ZONE_ID,
@@ -31,8 +31,8 @@ def only(template: Template, resource_type: str) -> dict[str, Any]:
     return dict(next(iter(resources.values())))
 
 
-def test_region_is_spain() -> None:
-    assert REGION == "eu-south-2"
+def test_default_region() -> None:
+    assert DEFAULT_REGION == "us-east-1"
 
 
 def test_instance_is_ubuntu_lts_on_an_ipv4_bundle(template: Template) -> None:

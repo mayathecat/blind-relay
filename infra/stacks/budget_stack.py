@@ -1,6 +1,6 @@
 """A monthly Lightsail budget that emails the admin (docs/specs/relay-alerts-spec.md).
 
-Its own stack, in us-east-1: CloudFormation has no budgets in the relay's region.
+Its own stack, in us-east-1: CloudFormation lacks budgets in some relay regions.
 Lightsail alarms can't add up a month, so transfer beyond the bundle's allowance
 is caught here, as cost.
 """

@@ -15,12 +15,13 @@ def env(name: str) -> str:
 
 
 alert_email = env("ALERT_EMAIL")
+region = os.environ.get("RELAY_REGION") or relay_stack.DEFAULT_REGION
 
 app = cdk.App()
 relay_stack.RelayStack(
     app,
     "Relay",
-    env=cdk.Environment(region=relay_stack.REGION),
+    env=cdk.Environment(region=region),
     alert_email=alert_email,
     domain=env("RELAY_DOMAIN"),
     zone_id=env("RELAY_ZONE_ID"),

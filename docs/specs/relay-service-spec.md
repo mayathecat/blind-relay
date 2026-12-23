@@ -142,8 +142,8 @@ A **$5/month Lightsail Linux bundle with public IPv4** (0.5 GB memory, 2 vCPUs, 
 - Transfer: both inbound and outbound count towards the allowance, and every forwarded byte is counted twice (in and out). So 1 TB allows about 500 GB of payload a month.
 - **Not the IPv6-only bundles,** even though they're cheaper: many home and mobile networks still have no IPv6, so phones couldn't connect.
 - **Upgrade path:** the $7 bundle (1 GB memory, 2 TB transfer) through a snapshot, if memory or transfer runs short.
-- **Region:** the one closest to the beta users. Note that some regions (e.g. Mumbai, Sydney, São Paulo) halve the transfer allowance.
-- **Chosen:** Spain (`eu-south-2`), bundle `nano_3_0` (full 1 TB transfer there, checked 2026-12-17).
+- **Region:** the one closest to the users, from `RELAY_REGION` (default `us-east-1`). Note that some regions (e.g. Mumbai, Sydney, São Paulo) halve the transfer allowance.
+- **Chosen:** bundle `nano_3_0` (full 1 TB transfer in the regions above, checked 2026-12-17).
 
 Prices and bundles as listed on https://aws.amazon.com/lightsail/pricing/ on 2026-12-17.
 

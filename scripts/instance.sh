@@ -7,7 +7,7 @@
 # ones refuse a different key.
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-region=eu-south-2 # the names below match infra/stacks/relay_stack.py
+region=${RELAY_REGION:-us-east-1} # as in infra/stacks/relay_stack.py, like the names below
 instance=relay
 static_ip=relay-ip
 lightsail() { aws --profile "$profile" --region "$region" lightsail "$@"; }

@@ -9,7 +9,9 @@ from aws_cdk import aws_lightsail as lightsail
 from aws_cdk import aws_route53 as route53
 from constructs import Construct
 
-REGION = "eu-south-2"  # Spain
+# Without RELAY_REGION. Pick the region closest to the users; some (e.g. Mumbai,
+# Sydney, São Paulo) halve the transfer allowance below.
+DEFAULT_REGION = "us-east-1"
 INSTANCE_NAME = "relay"  # scripts/deploy.sh uses these names
 STATIC_IP_NAME = "relay-ip"
 BLUEPRINT = "ubuntu_24_04"

@@ -20,7 +20,7 @@ This changes `infra/` only. Showing who uses the relay (by pass) is a separate s
 
 ## Design
 
-The contact method and alarms in the `Relay` stack (`eu-south-2`). The budget in its own stack, `RelayBudget`, in `us-east-1`: CloudFormation has no `AWS::Budgets::Budget` in `eu-south-2`. All L1 constructs.
+The contact method and alarms in the `Relay` stack (the relay's region). The budget in its own stack, `RelayBudget`, in `us-east-1`: CloudFormation lacks `AWS::Budgets::Budget` in some regions, but not there. All L1 constructs.
 
 ### Email address
 
