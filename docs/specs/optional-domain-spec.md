@@ -13,7 +13,7 @@ Let someone deploy their own relay without buying a domain. Without one, the rel
 - Trade-offs, stated in the README:
   - The relay depends on a third-party DNS service. If sslip.io is down, new connections can't resolve the name.
   - The name contains the IP. The static IP is kept when the stack is deleted, so it changes only if it's released by hand.
-  - No CAA records: any CA could issue a certificate for the name. With a domain, CAA allows Let's Encrypt only.
+  - You trust sslip.io's DNS: whoever runs it could point the name at another server and get a certificate for it. There are no CAA records either (with a domain, they allow Let's Encrypt only). The worst case is a stolen relay pass, never the messages: they're end-to-end encrypted.
 
 ## Design
 
