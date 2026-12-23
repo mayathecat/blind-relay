@@ -176,8 +176,18 @@ Steps:
        (cd infra && npx cdk destroy --all --profile <profile>)
        ```
 
-    2. Release the static IP: Lightsail console → Networking → `relay-ip` → Delete. The stack keeps it on purpose, and an unattached static IP is billed.
-    3. Delete any snapshots left in the Lightsail console (Snapshots).
+    2. Release the static IP. The stack keeps it on purpose, and an unattached static IP is billed:
+
+       ```sh
+       aws lightsail release-static-ip --static-ip-name relay-ip --profile <profile> --region ${RELAY_REGION:-us-east-1}
+       ```
+
+    3. List the snapshots left, if any, and delete each:
+
+       ```sh
+       aws lightsail get-instance-snapshots --profile <profile> --region ${RELAY_REGION:-us-east-1} --query 'instanceSnapshots[].name'
+       aws lightsail delete-instance-snapshot --instance-snapshot-name <name> --profile <profile> --region ${RELAY_REGION:-us-east-1}
+       ```
 
 ## Repository
 
