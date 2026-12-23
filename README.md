@@ -1,31 +1,43 @@
 # Relay
 
-A small WebSocket relay that lets two paired devices talk to each other from anywhere: no open ports, no VPN, no account. Both connect out to the relay; it matches them by channel and forwards their frames. The frames are end-to-end encrypted by the devices, so the relay forwards bytes it can't read.
+A small WebSocket relay that lets two paired devices talk securely from anywhere. Neither device opens a port to the internet: both connect out to the relay, so there is nothing on them to find or attack. What they send is end-to-end encrypted by the devices themselves; the relay matches them by channel and forwards bytes it can't read.
 
 The relay knows two roles, not device types:
 
 - The **host** opens a channel. It needs a relay pass, and it has to stay connected: when it leaves, the channel closes.
 - The **client** joins its host's channel. It needs no pass, but it can join only while the host is connected.
 
-The intended use is a Mac as the host, which stays online, and a phone as the client, which connects when it's in use and may drop off when it sleeps. Any device can take either role, though: two phones can pair, but they can only talk while the host phone keeps its app open, because the relay never stores frames for an absent peer.
+The intended use is a laptop or desktop as the host, running an application that stays online, and a phone as the client: a gateway to that application from anywhere. The phone connects when it's in use and may drop off when it sleeps. A channel has one host and one client for now: a second client replaces the first.
 
 ```
-phone (client)  ──wss──▶  relay  ◀──wss──  Mac (host)
+phone (client)  ──wss──▶  relay  ◀──wss──  computer (host)
                 encrypted frames, opaque to the relay
 ```
+
+I built it for an AI assistant I'm developing from scratch, which runs on the computer and is reached from the phone.
 
 It runs as a single Go binary behind Caddy on a $5/month AWS Lightsail instance. In a load test, 1,000 connected peers sending 10 frames per second each lost no frames, with a 99th-percentile latency of 43 ms and about 50 KB of memory per peer ([results](docs/load-test.md#results)).
 
 ## How it works
 
-- **Pairing.** The devices share a 32-byte key once, by QR code or link. Each derives the same **channel ID** from it, so they find each other on the relay without the relay ever seeing the key.
+- **Pairing.** The host shares a 32-byte key with the client once, for example as a link or a QR code (the sample chat prints a link). Both derive the same **channel ID** from it with a one-way function (HKDF-SHA256), so they find each other on the relay without the relay ever learning the key.
 - **Admission.** Only hosts with a relay pass open channels, and clients join only while their host is there, so the relay isn't a free meeting point for strangers.
 - **Forwarding.** Binary frames are forwarded unchanged to the other side, or dropped if it isn't there: nothing is queued or stored. Text frames are control messages, sent by the relay only: `ready`, and the other side going online or offline.
 - **Close codes** tell peers what happened: `4401` invalid pass, `4404` host offline, `4409` replaced by a newer connection, `4429` rate limited, and more ([spec](docs/specs/relay-service-spec.md#close-codes)).
 
 ## Privacy and security
 
-- The relay never parses, logs or stores frames. Logs carry metadata only: role, close code, duration, bytes, and an 8-character hash of the channel ID. No passes, invite codes, full channel IDs or IP addresses.
+End-to-end encryption:
+
+- **Blind by design, not by promise.** The relay never has the key. Frames arrive encrypted and leave unchanged, so even whoever runs the relay can't read them or change them unnoticed.
+- **The apps encrypt.** The relay works with any scheme; the [sample chat](examples/chat#how-it-works) shows one. Each direction gets its own AES-256-GCM key, derived from the pairing key with HKDF-SHA256. GCM rejects any frame that was altered, and a sequence number in every frame rejects replays.
+- **Why that holds:** the pairing key is the only secret, and it travels once, from host to client. The channel ID can't be turned back into the key. TLS protects the channel ID and the relay pass on the way to the relay.
+- **The one weak spot is pairing:** whoever sees the link or QR code has the key. Share it over a channel you trust; a QR code scanned in person is best.
+- **What the relay does see:** that two devices are talking, when, and how many bytes.
+
+The relay itself:
+
+- It never parses, logs or stores frames. Logs carry metadata only: role, close code, duration, bytes, and an 8-character hash of the channel ID. No passes, invite codes, full channel IDs or IP addresses.
 - **Invites instead of shared passwords.** The admin creates a short one-time invite code; the host app redeems it for a relay pass. Nobody, including the admin, ever sees a pass, and the relay stores only hashes. Revoking a name disconnects its hosts at once.
 - Rate limits per channel and per source IP, a frame size limit, and a cap on open channels, all configurable.
 - TLS from Caddy with Let's Encrypt (the only CA its CAA records allow), automatic security updates, and SSH opened only to the admin's IP while deploying.
@@ -36,20 +48,100 @@ It runs as a single Go binary behind Caddy on a $5/month AWS Lightsail instance.
 - **Alerts:** email when the instance is down, traffic is on pace to use up the monthly transfer, the CPU is about to be throttled, or Lightsail costs more than budgeted.
 - **Backups:** a daily snapshot of the instance, which holds the passes and invites.
 
-## Try it
+## Try it locally
 
-Needs Go, and Node for the tests. Start a relay locally, then the sample chat in a second terminal:
+Needs Go. The [sample chat](examples/chat) is a host in the terminal and a client in the browser, end-to-end encrypted, in a few hundred lines: a starting point for building on the relay.
 
-```sh
-make run                         # relay on ws://127.0.0.1:8080/v1/connect
-RELAY_PASS=dev-pass make chat    # prints a pairing link: open it in a browser
-```
+1. Start a relay on `ws://127.0.0.1:8080/v1/connect`. Its dev relay pass is `dev-pass`:
 
-The [sample chat](examples/chat) is a starting point for building on the relay: a Go host in the terminal and a browser client, end-to-end encrypted with AES-GCM, in a few hundred lines. `make check` runs every test, linter and type check.
+   ```sh
+   make run
+   ```
+
+2. In a second terminal, start the chat's host. It prints a pairing link:
+
+   ```sh
+   RELAY_PASS=dev-pass make chat
+   ```
+
+3. Open the link in a browser. The page opens from disk (`file://`), keeps the key in its local storage and removes it from the address bar. The page shows `connected`, and the host `peer: the browser is online`.
+4. Type in either the terminal or the page.
+
+Things to try:
+
+- Quit the host (Ctrl-D): the page shows `closed: 4404 host offline` and retries until it's back.
+- Open the link in a second tab: the first tab is closed with `4409 replaced`, and the host sees the browser go offline, then online.
+- Start the host with a wrong pass (`RELAY_PASS=nope make chat`): it stops with `4401`.
+
+`make check` runs every test, linter and type check (it also needs Node and uv).
 
 ## Deploy your own
 
-Needs an AWS account, a domain whose DNS is in Route 53, and about $5 a month. The CDK app creates the Lightsail instance, its DNS record, the alarms and a budget; one script then installs the relay and Caddy on the instance. Invite yourself and point the sample chat at `wss://relay.<your domain>/v1/connect`. Steps: [deploying](docs/deploying.md), then [trying the relay](docs/trying-the-relay.md#live-relay).
+Run these from the repo root. What you need:
+
+- **An AWS account,** and an AWS CLI profile for it with admin rights (`<profile>` below).
+- **The tools:** the AWS CLI, `jq`, Go, uv and Node. Run `make install` once.
+- **Cost:** about $5 a month for the Lightsail instance (`nano_3_0`, 1 TB transfer a month, in and out counted together), $0.50 a month for the Route 53 hosted zone, and the domain. An alert emails you if Lightsail costs more than $7 in a month.
+- **Fixed names:** the stack creates a Lightsail instance `relay` and a static IP `relay-ip`. It fails if those names are taken in the region.
+
+Steps:
+
+1. **Get a domain with its DNS in Route 53.** Either register it in Route 53, which creates its hosted zone, or use a domain from another registrar: create a public hosted zone for it in Route 53, then set the four name servers it lists at your registrar. The relay will be `relay.<domain>`. The stack also replaces the domain's apex CAA records (and fails if there are some already), so prefer a domain you don't use for anything else.
+
+2. **Fill in the settings.** Copy `.env.example` to `.env`, which git ignores:
+   - `ALERT_EMAIL`: where the alerts go.
+   - `RELAY_DOMAIN`: your domain, e.g. `example.com`.
+   - `RELAY_ZONE_ID`: its hosted zone ID, the part after `/hostedzone/` in `aws route53 list-hosted-zones-by-name --dns-name <domain> --profile <profile> --query 'HostedZones[0].Id' --output text`.
+   - `RELAY_REGION`: optional, the region closest to your users (default `us-east-1`).
+
+   Load it in every shell you work from: every `cdk` command and script needs it.
+
+   ```sh
+   set -a; source .env; set +a
+   ```
+
+3. **Bootstrap CDK,** once per account, in the relay's region and in `us-east-1`, where the budget lives:
+
+   ```sh
+   cd infra && npx cdk bootstrap --profile <profile> aws://<account ID>/${RELAY_REGION:-us-east-1} aws://<account ID>/us-east-1
+   ```
+
+4. **Create the infrastructure:** the Lightsail instance, static IP, DNS records and alarms (stack `Relay`), and the budget (`RelayBudget`):
+
+   ```sh
+   cd infra && npx cdk deploy --all --profile <profile>
+   ```
+
+   AWS emails a verification link for the alerts: click it, or no alarm email arrives.
+
+5. **Wait for DNS:** `dig +short relay.$RELAY_DOMAIN` must print the static IP (the `StaticIpAddress` output of step 4). Otherwise Caddy can't get a certificate.
+
+6. **Install the relay** on the instance. It builds the binary, sets up Caddy and the relay, and prints `Live: wss://relay.<domain>/v1/connect`:
+
+   ```sh
+   scripts/deploy.sh <profile>
+   ```
+
+   The first time, it records the instance's SSH host key in `~/.config/relay/known_hosts` and prints its fingerprint. To check it, open the instance's browser SSH in the Lightsail console and run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`: the fingerprints must match.
+
+7. **Get a relay pass:** invite yourself, then redeem the one-time code in the terminal you'll start the host from. The pass stays in `$RELAY_PASS` and is never shown:
+
+   ```sh
+   scripts/ssh.sh <profile> sudo relay admin invite -name me -expires 1d
+   read -r code   # paste the invite code, then Enter
+   RELAY_PASS=$(curl -fsS -X POST -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}" https://relay.$RELAY_DOMAIN/v1/redeem | jq -r .pass)
+   export RELAY_PASS
+   ```
+
+8. **Chat through your relay,** and open the link it prints:
+
+   ```sh
+   make chat ARGS="-url wss://relay.$RELAY_DOMAIN/v1/connect"
+   ```
+
+   A phone can't open the page from your disk: serve `examples/chat/web` over HTTPS and pass its address with `-page https://…/index.html`.
+
+Then: inviting others, usage, alerts, upgrades and restores are in [running your relay](docs/running.md).
 
 ## Repository
 
@@ -59,7 +151,7 @@ Needs an AWS account, a domain whose DNS is in Route 53, and about $5 a month. T
 | `examples/chat/` | The sample app: Go host and browser client |
 | `infra/` | AWS CDK app (Python): Lightsail instance, static IP, DNS, alarms, budget |
 | `deploy/`, `scripts/` | What goes on the instance (Caddy, systemd, logrotate) and the scripts that deploy it |
-| `docs/` | [Spec](docs/specs/relay-service-spec.md), [architecture decisions](docs/adr), [deploying](docs/deploying.md), [load test](docs/load-test.md) |
+| `docs/` | [Spec](docs/specs/relay-service-spec.md), [architecture decisions](docs/adr), [running your relay](docs/running.md), [load test](docs/load-test.md) |
 
 Changes start from a written spec in `docs/specs/`, and decisions that shape the architecture are recorded as ADRs in `docs/adr/`.
 

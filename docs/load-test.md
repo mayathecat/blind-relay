@@ -1,6 +1,6 @@
 # Load test
 
-Milestone 4: 500 concurrent channels through the live relay, with the relay's memory and CPU recorded on the instance. Run from the repo root, after `docs/deploying.md`. Needs `jq`.
+Milestone 4: 500 concurrent channels through the live relay, with the relay's memory and CPU recorded on the instance. Run from the repo root, after deploying (`README.md`, "Deploy your own"). Needs `jq`.
 
 The load comes from one machine, so it would hit the per-IP limits (20 connections, 30 handshakes a minute). The test deploys `relay/config.loadtest.json`, which only raises those two, and deploys the normal config again at the end.
 

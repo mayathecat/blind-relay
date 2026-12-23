@@ -39,7 +39,7 @@ Root:
 - Manage relay passes (humans only): `scripts/ssh.sh <aws-profile> sudo relay admin help` (invite, list, revoke, stats).
 - Check that Caddy hides forged `X-Forwarded-For` headers (needs Docker; run after changing the Caddyfile): `deploy/check-caddy-xff.sh`.
 - Run a command on the instance (humans only): `scripts/ssh.sh <aws-profile> <command>`.
-- Sample chat: `RELAY_PASS=... make chat` (host, local relay by default; `ARGS="-url ..."` for another), then open the pairing link it prints: `docs/trying-the-relay.md`.
+- Sample chat: `RELAY_PASS=... make chat` (host, local relay by default; `ARGS="-url ..."` for another), then open the pairing link it prints: `README.md`, "Try it locally".
 - Load test (humans only, against the live relay): `docs/load-test.md`. Against a local relay: `RELAY_PASS=... make loadtest ARGS="-url ws://..."`.
 
 Relay (run from `relay/`):
@@ -110,6 +110,5 @@ Never:
 - Spec: `docs/specs/relay-service-spec.md` (protocol, limits, security, infrastructure, milestones, open questions)
 - Architecture decisions: `docs/adr/`
 - Definition of done: `docs/definition-of-done.md`
-- Deploying (the human's steps): `docs/deploying.md`
+- Deploying (the human's steps): `README.md`, "Deploy your own"; running the relay afterwards: `docs/running.md`
 - Load test steps and results: `docs/load-test.md`
-- Trying the relay with the sample chat: `docs/trying-the-relay.md`
